@@ -142,14 +142,17 @@ The app is one member of the E-WIN Project family and publishes the contract the
 
 ### Static-first delivery
 
-Public pages are pre-rendered so that a page view never consumes a Worker invocation, while authentication, private
-data and account mutations stay on the backend path.
+Public pages are pre-rendered into static HTML, and the Worker-first list in `wrangler.toml` decides which
+requests need the live SvelteKit load. Anonymous, query-free app views are handed straight back to Assets by the
+request hook; filtered or paginated views and signed-in sessions fall through to the Worker.
 
-| Route | Delivery | Protected paths |
-| --- | --- | --- |
-| `/` (landing), `/pricing` | static HTML, excluded from Functions | `/api/*`, `/auth/*`, `/dashboard`, `/fixtures/*`, `/live`, `/odds`, `/predictions`, `/models`, `/scrapers`, `/analytics`, `/paper`, `/settings`, `/workspace`, `/admin`, `/sports/*`, `/betslip` |
+| Route | Delivery |
+| --- | --- |
+| `/`, `/pricing`, `/offline` | static HTML from Assets |
+| `/dashboard`, `/predictions`, `/fixtures`, `/live`, `/odds`, `/models`, `/scrapers`, `/analytics`, `/paper`, `/workspace`, `/sports`, `/betslip`, `/settings` | pre-rendered HTML, Worker-first; static for anonymous query-free views, live for filters or a session |
+| `/api/*`, `/auth/*`, `/admin*`, `/fixtures/*`, `/teams/*`, `/sports/*` | Worker-backed |
 
-The route groups make the split explicit: `(public)` is pre-rendered, `(app)` is the authenticated workspace and
+The route groups make the split explicit: `(public)` is pre-rendered, `(app)` is the workspace shell and
 `src/routes/api` plus `src/routes/auth` are the never-static backend surface. `npm run build` fails the pipeline if
 the expected static pages are missing from `.svelte-kit/cloudflare`, and `npm run production:verify` checks the live
 domain afterwards.
@@ -193,11 +196,18 @@ npm run deploy:cloudflare   # build + wrangler deploy (custom domain, Cloudflare
 npm run deploy:pages        # build + wrangler pages deploy (Pages project fallback)
 ```
 
-`wrangler.worker.jsonc` owns the production custom domain `cavebettor.ewinproject.org`: it serves the
-SvelteKit worker and mounts the build output as static assets, with the R2 binding and scheduled
-workers attached. The Cloudflare project `cavebettor` (`cavebettor.pages.dev`) is a legacy
-direct-upload fallback with no Git integration and no production environment; `deploy:pages` is only
-for an explicit manual fallback deploy. GitHub Actions deploys the Worker, not the Pages project.
+`wrangler.toml` is the canonical Worker config and owns the production custom domain
+`cavebettor.ewinproject.org`. It serves the SvelteKit worker, mounts the build output as static
+assets, and declares the R2 binding and Worker-first routes. Cloudflare Workers Builds reads this
+file by default, so the project name (`cavebettor-app`) must stay consistent with the connected
+Worker.
+
+`wrangler.worker.jsonc` is retained only as a compatibility alias for existing Cloudflare build
+commands; keep it in sync with `wrangler.toml`. `wrangler.pages.toml` is the legacy Pages
+configuration for the `cavebettor` direct-upload project (`cavebettor.pages.dev`). That Pages
+project is not the production custom domain; `deploy:pages` is only an explicit manual fallback.
+GitHub Actions deploys the Worker on every push to `main`, and the same push can trigger a Worker
+build in Cloudflare once the Git integration points at `wrangler.toml`.
 
 Set production values as Worker/Pages secrets (never commit them):
 

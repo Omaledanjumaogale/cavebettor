@@ -1,0 +1,8 @@
+# Legacy Cloudflare Pages direct-upload fallback.
+# The production custom domain is owned by the Worker in wrangler.toml.
+# Keep this separate so the Worker config cannot be mistaken for a Pages
+# project and so `wrangler pages deploy` does not read the Worker assets block.
+name = "cavebettor"
+compatibility_date = "2026-09-01"
+compatibility_flags = ["nodejs_compat"]
+pages_build_output_dir = ".svelte-kit/cloudflare"

@@ -40,6 +40,9 @@ jobs:
       - name: PWA contract (manifest, worker, icons, ecosystem descriptor)
         run: npm run pwa:verify
 
+      - name: Wrangler config consistency
+        run: npm run config:check
+
       - name: Type and Svelte check
         run: npm run check
 
@@ -104,7 +107,7 @@ jobs:
 
       - name: Publish the Worker with static assets
         if: steps.creds.outputs.ready == 'true'
-        run: npx wrangler deploy --config wrangler.worker.jsonc
+        run: npx wrangler deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

@@ -1,4 +1,66 @@
-name = "cavebettor"
+# Canonical Cloudflare Worker configuration.
+# Cloudflare Workers Builds and `wrangler deploy` read this file by default,
+# so the project name here must match the Worker connected to the GitHub repo.
+name = "cavebettor-app"
+main = ".svelte-kit/cloudflare/_worker.js"
 compatibility_date = "2026-09-01"
 compatibility_flags = ["nodejs_compat"]
-pages_build_output_dir = ".svelte-kit/cloudflare"
+
+[assets]
+directory = ".svelte-kit/cloudflare"
+binding = "ASSETS"
+not_found_handling = "none"
+
+# Static-first routing: pre-rendered pages are served from Assets, while app
+# pages pass through the Worker so the hook can return anonymous, query-free
+# views to Assets and fall through to the live load for filters or a session.
+run_worker_first = [
+  "/api/*",
+  "/auth/*",
+  "/admin",
+  "/admin/*",
+  "/dashboard",
+  "/dashboard/__data.json",
+  "/predictions",
+  "/predictions/__data.json",
+  "/fixtures",
+  "/live",
+  "/live/__data.json",
+  "/odds",
+  "/odds/__data.json",
+  "/models",
+  "/models/__data.json",
+  "/scrapers",
+  "/scrapers/__data.json",
+  "/analytics",
+  "/analytics/__data.json",
+  "/paper",
+  "/paper/__data.json",
+  "/workspace",
+  "/workspace/__data.json",
+  "/sports",
+  "/betslip",
+  "/betslip/__data.json",
+  "/settings",
+  "/settings/__data.json",
+  "/fixtures/*",
+  "/teams/*",
+  "/sports/*"
+]
+
+[vars]
+CAVEBETTOR_MONTHLY_NGN = "5000"
+PUBLIC_CONVEX_URL = "https://expert-goose-697.eu-west-1.convex.cloud"
+PUBLIC_CONVEX_SITE_URL = "https://expert-goose-697.eu-west-1.convex.site"
+PUBLIC_SITE_URL = "https://cavebettor.ewinproject.org"
+PUBLIC_DEMO_MODE = "false"
+EWIN_SITE_URL = "https://ewinproject.org"
+
+# Bulk provider fixtures, odds and training archives live in R2.
+[[r2_buckets]]
+binding = "CAVEBETTOR_DATA"
+bucket_name = "cavebettor-data"
+
+[[routes]]
+pattern = "cavebettor.ewinproject.org"
+custom_domain = true

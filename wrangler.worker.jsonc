@@ -1,3 +1,5 @@
+// Compatibility alias for existing Cloudflare build commands.
+// The canonical Worker config is wrangler.toml; keep this file in sync.
 {
   "name": "cavebettor-app",
   "main": ".svelte-kit/cloudflare/_worker.js",
