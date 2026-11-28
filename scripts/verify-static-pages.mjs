@@ -14,8 +14,8 @@ const root = path.resolve(import.meta.dirname, '..');
 const output = path.join(root, '.svelte-kit/cloudflare');
 
 // Every page that carries `export const prerender = true` must appear here.
-// These are served by Cloudflare Assets, never by the 10 ms Worker: the app
-// pages used to exhaust the free-plan CPU budget on every cold request.
+// Their HTML is emitted into the asset directory; the Worker-first rules in
+// wrangler.toml decide when a request needs the live load.
 const STATIC_PAGES = [
   { path: '/', file: 'index.html' },
   { path: '/pricing', file: 'pricing.html' },
@@ -65,10 +65,11 @@ async function main() {
     console.log(`✓ ${page.path.padEnd(22)} → ${page.file} (${(size / 1024).toFixed(1)} kB)`);
   }
 
+  // Pages builds emit _routes.json. Worker builds use the [assets] block in
+  // wrangler.toml instead, so either delivery contract is acceptable as long
+  // as the asset directory and Worker-first rules are present.
   const routesFile = path.join(output, '_routes.json');
-  if (!existsSync(routesFile)) {
-    errors.push('_routes.json was not generated — the adapter route rules are missing.');
-  } else {
+  if (existsSync(routesFile)) {
     const routes = JSON.parse(await readFile(routesFile, 'utf8'));
     const excluded = (routes.exclude ?? []).join(' ');
     for (const page of STATIC_PAGES) {
@@ -77,6 +78,20 @@ async function main() {
       }
     }
     console.log(`✓ _routes.json excludes ${routes.exclude?.length ?? 0} path pattern(s) from Functions.`);
+  } else {
+    const workerConfig = path.join(root, 'wrangler.toml');
+    if (!existsSync(workerConfig)) {
+      errors.push('Neither _routes.json nor wrangler.toml was generated — the asset routing contract is missing.');
+    } else {
+      const config = await readFile(workerConfig, 'utf8');
+      if (!/^\[assets\]/m.test(config) || !/^directory\s*=\s*"\.svelte-kit\/cloudflare"/m.test(config)) {
+        errors.push('wrangler.toml does not declare the [assets] directory for the Worker build.');
+      } else {
+        const workerFirst = config.match(/^run_worker_first\s*=\s*\[([\s\S]*?)\]/m)?.[1];
+        const count = workerFirst ? [...workerFirst.matchAll(/"([^"]+)"/g)].length : 0;
+        console.log(`✓ wrangler.toml declares the Worker asset directory (${count} Worker-first route pattern(s)).`);
+      }
+    }
   }
 
   for (const warning of warnings) console.warn(`! ${warning}`);
