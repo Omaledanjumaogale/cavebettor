@@ -916,7 +916,7 @@ function selectRecommendations(markets: Market[], fixture: Fixture, expectedTota
     // Team and period totals keep the score-based choice: their scope has its
     // own mean, not the match total.
     const central = totals.scope === 'match' && expectedTotal !== undefined;
-    const distance = central ? Math.abs(candidate.line - expectedTotal) : 0;
+    const distance = central ? Math.abs((candidate.line ?? 0) - expectedTotal) : 0;
     const incumbentDistance = central && incumbent ? Math.abs((incumbent.line ?? 0) - expectedTotal) : 0;
     // A central 2.5 line on a 2.8-goal game is a coin flip and will be screened
     // out. Keep the nearest line that can actually be published (60-94%), so
