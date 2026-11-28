@@ -1,3 +1,5 @@
+export const prerender = true;
+
 import { MODELS } from '#lib/data/catalog';
 import { getModelPerformance, getTrainingRuns } from '#lib/engine/analytics';
 import { readSnapshot } from '#lib/server/live';

@@ -12,6 +12,7 @@ coverage/
 
 # local research artifacts (third-party README snapshots)
 research/
+.cache/
 
 # generated at build time
 static/build-info.json

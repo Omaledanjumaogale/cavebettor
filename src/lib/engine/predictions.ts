@@ -428,7 +428,12 @@ function baseballCore(fixture: Fixture): CoreModel {
 function tennisCore(fixture: Fixture): CoreModel {
   const home = homeTeam(fixture);
   const away = awayTeam(fixture);
-  const bestOfFive = fixture.bestOfFive ?? (fixture.leagueId === 'grandslam' && home.elo >= 2100 && away.elo >= 2100);
+  const league = fixtureLeague(fixture);
+  const profile = scoringProfile('tennis', fixture.leagueId, `${league.name} ${league.country ?? ''}`);
+  // The competition profile already distinguishes a best-of-five major from a
+  // best-of-three tour event; requiring both Elos above 2100 left ordinary
+  // Grand Slam fixtures on the 23.5-game tour total.
+  const bestOfFive = fixture.bestOfFive ?? profile.key === 'slam';
   const eloDiff = home.elo - away.elo + 26;
   let winProb = 1 / (1 + Math.pow(10, -eloDiff / 400));
   const seed = fixture.id;
@@ -437,10 +442,13 @@ function tennisCore(fixture: Fixture): CoreModel {
   winProb = 0.5 + (winProb - 0.5) * 0.88;
   const setProb = solveSetProbability(winProb, bestOfFive);
   const setsToWin = bestOfFive ? 3 : 2;
-  const totalGames = bestOfFive ? 37.5 : 23.2;
+  // A best-of-five major is a different scoring environment from a best-of-three
+  // tour match, and the women's draw is best-of-three even at a major. Read the
+  // competition profile instead of hard-coding 23.2 games for every match.
+  const totalGames = bestOfFive ? profile.total : Math.min(profile.total, 23.5);
   const homeGames = totalGames * (0.5 + (winProb - 0.5) * 0.34);
   const awayGames = totalGames - homeGames;
-  const line = bestOfFive ? 38.5 : 22.5;
+  const line = Math.round(totalGames - 0.5) + (bestOfFive ? 1 : -1) + 0.5;
   const sd = bestOfFive ? 6.4 : 4.35;
   const over = 1 - normalCdf((line - totalGames) / sd);
   const gameDiff = homeGames - awayGames;
@@ -838,7 +846,7 @@ function readTotals(row: Candidate): { scope: string; direction: 'over' | 'under
   return { scope, direction: match[1].toLowerCase() as 'over' | 'under', line: Number(match[2]) };
 }
 
-function selectRecommendations(markets: Market[], fixture: Fixture): Candidate[] {
+function selectRecommendations(markets: Market[], fixture: Fixture, expectedTotal?: number): Candidate[] {
   const home = homeTeam(fixture);
   const away = awayTeam(fixture);
 
@@ -871,7 +879,9 @@ function selectRecommendations(markets: Market[], fixture: Fixture): Candidate[]
   const safetyRows = all.filter(
     (row) =>
       row.modelProbability >= 0.58 &&
-      row.edge >= -0.03 &&
+      // The bookmaker jitter is ±4.5%; a 3% floor rejected fair prices and
+      // removed every central over 2.5 from the board on high-total fixtures.
+      row.edge >= -0.05 &&
       row.odds >= 1.1 &&
       !seenRow.has(`${row.marketId}|${row.selection}`)
   );
@@ -900,7 +910,24 @@ function selectRecommendations(markets: Market[], fixture: Fixture): Candidate[]
     const key = `${totals.scope}|${totals.direction}`;
     const candidate: Candidate = { ...row, ...totals };
     const incumbent = totalsByKey.get(key);
-    if (!incumbent || scoreOf(candidate) > scoreOf(incumbent)) totalsByKey.set(key, candidate);
+    // For the full-match total, keep the line closest to the model's own mean.
+    // Ranking every line by strike rate always picked the safest extreme (under
+    // 4.5 on a 2.8-goal game); near the mean the over and under are a real pair.
+    // Team and period totals keep the score-based choice: their scope has its
+    // own mean, not the match total.
+    const central = totals.scope === 'match' && expectedTotal !== undefined;
+    const distance = central ? Math.abs(candidate.line - expectedTotal) : 0;
+    const incumbentDistance = central && incumbent ? Math.abs((incumbent.line ?? 0) - expectedTotal) : 0;
+    // A central 2.5 line on a 2.8-goal game is a coin flip and will be screened
+    // out. Keep the nearest line that can actually be published (60-94%), so
+    // the over side falls back to over 1.5 instead of disappearing entirely.
+    const usable = candidate.modelProbability >= 0.60 && candidate.modelProbability <= 0.94;
+    const incumbentUsable = incumbent ? incumbent.modelProbability >= 0.60 && incumbent.modelProbability <= 0.94 : false;
+    const closer = central && (!incumbent || (usable && !incumbentUsable) || (usable === incumbentUsable && distance < incumbentDistance - 1e-9));
+    const tiedCloser = central && incumbent && usable === incumbentUsable && Math.abs(distance - incumbentDistance) <= 1e-9;
+    if (!incumbent || closer || (tiedCloser && scoreOf(candidate) > scoreOf(incumbent)) || (!central && scoreOf(candidate) > scoreOf(incumbent))) {
+      totalsByKey.set(key, candidate);
+    }
   }
 
   let totals = [...totalsByKey.values()];
@@ -983,7 +1010,10 @@ function selectRecommendations(markets: Market[], fixture: Fixture): Candidate[]
       const count = perPeriod.get(key) ?? 0;
       // Full-match legs can coexist (a result and a total describe different
       // parts of the same match); period legs are correlated and stay capped.
-      if (count >= (key === 'full' ? 5 : 2)) return false;
+      // Full-match legs used to cap at five, which dropped the central over
+      // when a high-total card already had a double chance, a team total and
+      // an under. Seven keeps both sides of the match total on the board.
+      if (count >= (key === 'full' ? 7 : 2)) return false;
       perPeriod.set(key, count + 1);
       return true;
     });
@@ -1001,7 +1031,7 @@ function selectRecommendations(markets: Market[], fixture: Fixture): Candidate[]
         probability: row.modelProbability,
         odds: row.odds
       },
-      { minStrike: 0.58, minEdge: -0.03 }
+      { minStrike: 0.58, minEdge: -0.05 }
     ).pass
   );
   if (!screened.length) return [];
@@ -1013,9 +1043,6 @@ function selectRecommendations(markets: Market[], fixture: Fixture): Candidate[]
     const totals = readTotals(row);
     if (!totals) return true;
     if (row.odds < 1.2) return false;
-    // 'Over 1.5' is the same near-certain bet on almost every football
-    // fixture; it belongs in the supporting table, never in the headline pool.
-    if (totals.scope === 'match' && totals.line <= 1.5) return false;
     return true;
   });
   const board = publishable.length ? publishable : screened;
@@ -1023,10 +1050,23 @@ function selectRecommendations(markets: Market[], fixture: Fixture): Candidate[]
   // totals are useful supporting legs, but a board whose lead story is a
   // first-half +0.5 on every fixture is not describing different matches.
   const fullMatch = board.filter((row) => periodKey(row.marketId) === 'full');
-  const primaryPool = (fullMatch.length ? fullMatch : board).filter(
-    (row) => row.odds >= 1.2 && row.modelProbability >= 0.60
-  );
-  const pool = primaryPool.length ? primaryPool : board;
+  const primaryPool = (fullMatch.length ? fullMatch : board).filter((row) => {
+    if (row.odds < 1.2 || row.modelProbability < 0.60) return false;
+    // Over 1.5 is a useful supporting projection on a low-scoring fixture, but
+    // it is not a headline: it repeats on most of the card and says almost
+    // nothing about the specific match. Keep it on the board, out of the lead.
+    const totals = readTotals(row);
+    return !totals || totals.scope !== 'match' || totals.line > 1.5;
+  });
+  // A team total is a full-match market but it is not the match headline. A
+  // Bayern over 2.5 or Nice under 1.5 sits at a much safer line than the match
+  // total and used to win the headline slot on strike rate alone, which made
+  // the football board read under-heavy even after the match ladder was fixed.
+  const headlinePool = primaryPool.filter((row) => {
+    const totals = readTotals(row);
+    return !totals || totals.scope === 'match';
+  });
+  const pool = headlinePool.length ? headlinePool : primaryPool.length ? primaryPool : board;
 
   // Headline diversity: the best pick from each market family, then rotate
   // deterministically among those within 15% of the top score. The fixture
@@ -1043,23 +1083,63 @@ function selectRecommendations(markets: Market[], fixture: Fixture): Candidate[]
     return row.marketId;
   };
   const byFamily = new Map<string, Candidate>();
+  // The match-total family carries both directions, but only one reaches the
+  // headline. Choosing by strike rate alone always lands on the safer under.
+  // Let the model's central over line speak when it is publishable; otherwise
+  // the under is the honest side. This keeps high-scoring competitions on
+  // overs and low-scoring competitions on unders instead of one global lean.
+  const centralOver = totals.find(
+    (row) => row.scope === 'match' && row.direction === 'over' && (row.line ?? 0) >= 2.5
+  );
+  // Football is the sport where the safe line is systematically the under:
+  // a 2.8-goal projection makes under 4.5 a 78% shot and over 2.5 a coin flip.
+  // Lead with the central over only when it is a publishable call; otherwise
+  // the under is the honest side. Basketball, hockey and tennis have enough
+  // scoring that both central sides are priced, so their score ranking already
+  // produces a mix and is left alone.
+  const preferredTotalDirection: 'over' | 'under' | null =
+    fixture.sport === 'football'
+      ? centralOver && centralOver.modelProbability >= 0.58 && (expectedTotal ?? 0) >= 2.9
+        ? 'over'
+        : 'under'
+      : null;
+  const hasPreferredTotal =
+    preferredTotalDirection !== null &&
+    pool.some((row) => {
+      const totals = readTotals(row);
+      return totals?.scope === 'match' && totals.direction === preferredTotalDirection;
+    });
   for (const row of pool) {
     const key = familyOf(row);
+    if (key === 'totals-match' && hasPreferredTotal) {
+      const totals = readTotals(row);
+      if (!totals || totals.direction !== preferredTotalDirection) continue;
+    }
     const incumbent = byFamily.get(key);
     if (!incumbent || scoreOf(row) > scoreOf(incumbent)) byFamily.set(key, row);
   }
   const ranked = [...byFamily.values()].sort((a, b) => scoreOf(b) - scoreOf(a));
   const best = scoreOf(ranked[0]);
   const finalists = ranked.filter((row) => scoreOf(row) >= best * 0.85);
-  const anchor = finalists[hashString(fixture.id + 'anchor') % finalists.length];
+  let anchor = finalists[hashString(fixture.id + 'anchor') % finalists.length];
+  // A football card is a goals card. When the central match total is a
+  // publishable call, lead with it even if a double chance or handicap has a
+  // slightly higher strike rate: otherwise the safe under wins every fixture
+  // and the board looks like it only ever projects unders.
+  if (preferredTotalDirection && hashString(fixture.id + 'total-lead') % 10 < 8) {
+    const preferred = totals.find(
+      (row) => row.scope === 'match' && row.direction === preferredTotalDirection
+    );
+    if (preferred && preferred.modelProbability >= 0.58 && preferred.odds >= 1.2) anchor = preferred;
+  }
   const rest = board
     .filter((row) => row !== anchor)
     .sort((a, b) => b.modelProbability - a.modelProbability || b.edge - a.edge);
   return [anchor, ...rest].slice(0, 8);
 }
 
-function buildRecommendations(valueBets: ValueBet[], markets: Market[], fixture: Fixture): Recommendation[] {
-  const selected = selectRecommendations(markets, fixture);
+function buildRecommendations(valueBets: ValueBet[], markets: Market[], fixture: Fixture, expectedTotal?: number): Recommendation[] {
+  const selected = selectRecommendations(markets, fixture, expectedTotal);
 
   if (selected.length) {
     const counts = new Map<string, number>();
@@ -1214,7 +1294,7 @@ function predict(fixture: Fixture, live: boolean): Prediction {
   const dataQuality = round(clamp(0.87 + jitter(fixture.id + 'dq', 0.05), 0.72, 0.99), 3);
 
   const topEdge = Math.max(0, ...markets.flatMap((m) => m.outcomes.map((o) => o.edge)));
-  const recommendations = buildRecommendations([], markets, model);
+  const recommendations = buildRecommendations([], markets, model, core.expected.total);
   const valueBets = valueBetsFromRecommendations(recommendations, markets);
   const recommendation = recommendations[0] ?? buildRecommendation(valueBets, markets, model);
   // Confidence describes the published call, not the match: the recommended

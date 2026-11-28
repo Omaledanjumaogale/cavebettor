@@ -1,3 +1,6 @@
+export const prerender = true;
+
+import { building } from '$app/environment';
 import { BOOKMAKERS, LEAGUE_MAP, TEAM_MAP } from '#lib/data/catalog';
 import { awayTeam, fixtureLeague, homeTeam, resolveTeam } from '#lib/data/registry';
 import { getPrediction } from '#lib/engine/predictions';
@@ -9,10 +12,12 @@ import type { PageServerLoad } from './$types';
 import { sortBySchedule } from '#lib/schedule';
 
 export const load: PageServerLoad = async ({ url }) => {
+  // Prerendering has no query string; default to the first upcoming fixture.
+  const params = building ? new URLSearchParams() : url.searchParams;
   const [universe, marketBundle] = await Promise.all([pageFixtureUniverse(), readMarketPrices()]);
   // The odds desk covers the whole schedulable slate, not an arbitrary 40.
   const upcoming = sortBySchedule(universe.fixtures.filter((f) => f.status !== 'finished'));
-  const selectedId = url.searchParams.get('id') ?? upcoming[0]?.id;
+  const selectedId = params.get('id') ?? upcoming[0]?.id;
   const fixture = upcoming.find((f) => f.id === selectedId) ?? upcoming[0];
   const prediction = getPrediction(fixture);
   const league = fixtureLeague(fixture);

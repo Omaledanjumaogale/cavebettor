@@ -20,36 +20,16 @@
     // Worker. Only the routes that genuinely need the backend are listed
     // here, so page loads stop consuming the shared Functions allowance.
     "run_worker_first": [
+      // Backend endpoints and private/admin screens.
       "/api/*",
       "/auth/*",
-      "/dashboard",
-      "/dashboard/*",
-      "/fixtures",
-      "/fixtures/*",
-      "/live",
-      "/live/*",
-      "/odds",
-      "/odds/*",
-      "/predictions",
-      "/predictions/*",
-      "/models",
-      "/models/*",
-      "/scrapers",
-      "/scrapers/*",
-      "/analytics",
-      "/analytics/*",
-      "/paper",
-      "/paper/*",
-      "/settings",
-      "/settings/*",
-      "/workspace",
-      "/workspace/*",
       "/admin",
       "/admin/*",
-      "/sports",
-      "/sports/*",
-      "/betslip",
-      "/betslip/*"
+      // Dynamic detail pages only. Their parent indexes (/fixtures, /sports,
+      // /teams) are pre-rendered and must be served straight from Assets.
+      "/fixtures/*",
+      "/teams/*",
+      "/sports/*"
     ]
   },
   // Bulk provider fixtures, odds and training archives live in R2 so the

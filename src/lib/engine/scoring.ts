@@ -101,8 +101,8 @@ const basketball = build(
     { key: 'euroleague', label: 'EuroLeague', total: 159, sdTotal: 15.1, sdMargin: 9.7, tier: 'euro', match: /euroleague|euro-league/ },
     { key: 'eurocup', label: 'EuroCup', total: 160, sdTotal: 15.3, sdMargin: 9.8, tier: 'euro', match: /euro-?cup/ },
     { key: 'acb', label: 'Liga ACB', total: 163, sdTotal: 15.2, sdMargin: 9.8, tier: 'euro', match: /\bacb\b|liga-acb/ },
-    { key: 'ncaa', label: 'NCAA Division I', total: 143, sdTotal: 14.4, sdMargin: 9.3, tier: 'ncaa', match: /ncaa(?!.*women)/ },
     { key: 'ncaa-w', label: 'NCAA Women', total: 133, sdTotal: 13.6, sdMargin: 8.8, gender: 'women', tier: 'ncaa', match: /ncaa.*women|women.*ncaa/ },
+    { key: 'ncaa', label: 'NCAA Division I', total: 143, sdTotal: 14.4, sdMargin: 9.3, tier: 'ncaa', match: /ncaa(?!.*women)/ },
     { key: 'nbl', label: 'NBL', total: 176, sdTotal: 16.2, sdMargin: 10.2, tier: 'standard', match: /\bnbl\b/ },
     { key: 'cba', label: 'CBA', total: 201, sdTotal: 17.8, sdMargin: 11.2, tier: 'standard', match: /\bcba\b/ },
     { key: 'bsl', label: 'Basketball Super League', total: 160, sdTotal: 15.1, sdMargin: 9.7, tier: 'euro', match: /\bbsl\b/ },
@@ -115,17 +115,26 @@ const basketball = build(
 const football = build(
   'football',
   [
-    { key: 'bundesliga', label: 'Bundesliga', total: 3.18, sdTotal: 1.62, match: /bundesliga(?!.*2)/ },
+    // More specific competitions must precede their parent: "2. Bundesliga"
+    // contains "Bundesliga", so the reserve league used to inherit the top
+    // flight's 3.18-goal total instead of its own lower-scoring profile.
     { key: 'bundesliga2', label: '2. Bundesliga', total: 3.05, sdTotal: 1.58, match: /bundesliga.*2|2.*bundesliga/ },
+    { key: 'bundesliga', label: 'Bundesliga', total: 3.18, sdTotal: 1.62, match: /bundesliga(?!.*2)/ },
+    // Women's competitions score differently from the men's league of the same
+    // name, so the gender profile must be tested before the country profile.
+    { key: 'womens', label: "Women's football", total: 3.1, sdTotal: 1.62, gender: 'women', match: /women|femenina|femminile|damen|ladies/ },
     { key: 'eredivisie', label: 'Eredivisie', total: 3.24, sdTotal: 1.64, match: /eredivisie/ },
     { key: 'premier-league', label: 'Premier League', total: 2.86, sdTotal: 1.56, match: /premier-league|epl\b/ },
     { key: 'championship', label: 'EFL Championship', total: 2.62, sdTotal: 1.48, match: /championship/ },
     { key: 'league-one', label: 'EFL League One', total: 2.72, sdTotal: 1.5, match: /league-one/ },
     { key: 'league-two', label: 'EFL League Two', total: 2.6, sdTotal: 1.46, match: /league-two/ },
     { key: 'scottish', label: 'Scottish Premiership', total: 2.95, sdTotal: 1.58, match: /scottish|spfl/ },
-    { key: 'laliga', label: 'La Liga', total: 2.5, sdTotal: 1.44, match: /la-liga|laliga|la liga|primera-division/ },
     { key: 'laliga2', label: 'La Liga 2', total: 2.28, sdTotal: 1.38, match: /laliga2|segunda-division|primera-nacional/ },
-    { key: 'serie-a', label: 'Serie A', total: 2.68, sdTotal: 1.48, match: /serie-a|seriea|serie a(?!.*basket)/ },
+    { key: 'laliga', label: 'La Liga', total: 2.5, sdTotal: 1.44, match: /la-liga|laliga|la liga|primera-division/ },
+    // Brazilian "Série A" is not Italian Serie A. Test the country profile
+    // before the generic "Serie A" pattern or the Brasileirão inherits 2.68.
+    { key: 'brasileirao', label: 'Brasileirão Série A', total: 2.4, sdTotal: 1.4, match: /brasileir|brazil/ },
+    { key: 'serie-a', label: 'Serie A', total: 2.68, sdTotal: 1.48, match: /serie-a|seriea|serie a(?!.*basket)(?!.*brasileir)/ },
     { key: 'serie-b', label: 'Serie B', total: 2.5, sdTotal: 1.42, match: /serie-b/ },
     { key: 'ligue-1', label: 'Ligue 1', total: 2.78, sdTotal: 1.5, match: /ligue-1|ligue1|ligue 1/ },
     { key: 'ligue-2', label: 'Ligue 2', total: 2.42, sdTotal: 1.4, match: /ligue-2/ },
@@ -135,15 +144,13 @@ const football = build(
     { key: 'saudi', label: 'Saudi Pro League', total: 2.85, sdTotal: 1.52, match: /saudi/ },
     { key: 'mls', label: 'MLS', total: 3.05, sdTotal: 1.6, match: /\bmls\b/ },
     { key: 'liga-mx', label: 'Liga MX', total: 2.95, sdTotal: 1.56, match: /liga-mx/ },
-    { key: 'brasileirao', label: 'Brasileirão Série A', total: 2.4, sdTotal: 1.4, match: /brasileir|brazil/ },
     { key: 'argentina', label: 'Liga Profesional Argentina', total: 2.15, sdTotal: 1.34, match: /argentina|lpf\b/ },
     { key: 'libertadores', label: 'Copa Libertadores', total: 2.45, sdTotal: 1.4, match: /libertadores/ },
     { key: 'champions-league', label: 'UEFA Champions League', total: 3.0, sdTotal: 1.6, match: /champions-league|\bucl\b/ },
     { key: 'europa-league', label: 'UEFA Europa League', total: 2.85, sdTotal: 1.55, match: /europa-league/ },
     { key: 'conference', label: 'UEFA Conference League', total: 2.9, sdTotal: 1.56, match: /conference-league/ },
     { key: 'npfl', label: 'Nigeria Premier Football League', total: 2.35, sdTotal: 1.38, match: /nigeria-premier|\bnpfl\b/ },
-    { key: 'afcon', label: 'Africa Cup of Nations', total: 2.3, sdTotal: 1.36, match: /africa-cup|afcon/ },
-    { key: 'womens', label: "Women's football", total: 3.1, sdTotal: 1.62, gender: 'women', match: /women|femenina|femminile|damen|ladies/ }
+    { key: 'afcon', label: 'Africa Cup of Nations', total: 2.3, sdTotal: 1.36, match: /africa-cup|afcon/ }
   ],
   { key: 'football-default', label: 'Football', total: 2.65, sdTotal: 1.48, match: /.*/ }
 );

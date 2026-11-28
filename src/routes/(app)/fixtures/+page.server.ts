@@ -1,3 +1,6 @@
+export const prerender = true;
+
+import { building } from '$app/environment';
 import { LEAGUES, SPORTS, TEAM_MAP } from '#lib/data/catalog';
 import { fixtureLeague, homeTeam, awayTeam } from '#lib/data/registry';
 import { getPrediction } from '#lib/engine/predictions';
@@ -9,15 +12,17 @@ import type { PageServerLoad } from './$types';
 const PAGE_SIZE = 48;
 
 export const load: PageServerLoad = async ({ url }) => {
-  const sport = url.searchParams.get('sport') ?? 'all';
-  const league = url.searchParams.get('league') ?? 'all';
-  const status = url.searchParams.get('status') ?? 'all';
-  const q = (url.searchParams.get('q') ?? '').toLowerCase();
-  const view = url.searchParams.get('view') === 'table' ? 'table' : 'grid';
-  const day = url.searchParams.get('day') ?? 'all';
+  // Prerendering has no query string; the static shell is the unfiltered board.
+  const params = building ? new URLSearchParams() : url.searchParams;
+  const sport = params.get('sport') ?? 'all';
+  const league = params.get('league') ?? 'all';
+  const status = params.get('status') ?? 'all';
+  const q = (params.get('q') ?? '').toLowerCase();
+  const view = params.get('view') === 'table' ? 'table' : 'grid';
+  const day = params.get('day') ?? 'all';
   // Kick-off window: "next hour" through "next 24 hours".
-  const within = url.searchParams.get('within') ?? 'all';
-  const page = Math.max(1, Number(url.searchParams.get('page') ?? '1') || 1);
+  const within = params.get('within') ?? 'all';
+  const page = Math.max(1, Number(params.get('page') ?? '1') || 1);
 
   const [universe, meta] = await Promise.all([pageFixtureUniverse(), feedMeta()]);
   const all = universe.fixtures;

@@ -129,11 +129,12 @@ const halfLine = (value: number) => Math.floor(value) + 0.5;
 /**
  * The lines a punter should actually be offered.
  *
- * A ladder centred on the model's expectation is a coin flip with a price tag.
- * Instead we place the quote away from the mean, at the distance where the model
- * is genuinely confident (default 76%), and then quote one and two steps further
- * out so there is a ranked choice. The near-mean line is never published: it is
- * the one the book wins.
+ * A ladder centred exactly on the model's expectation is a coin flip with a
+ * price tag, but a ladder that starts at 76% only ever produces extreme lines
+ * (over 1.5 and under 4.5 on the same match). Those extremes are what made the
+ * headline board look over-only: the 76% target skipped the 2.5/3.5 corridor
+ * where over and under are genuinely close. Start at 68% and walk outward, so
+ * the central line and one step either side are both available.
  */
 export function safeLineSet(
   mean: number,
@@ -142,7 +143,7 @@ export function safeLineSet(
   opts: { min?: number; max?: number; target?: number; count?: number; half?: boolean } = {}
 ): { over: number[]; under: number[] } {
   const spread = Math.max(0.2, sd);
-  const target = opts.target ?? 0.76;
+  const target = opts.target ?? 0.68;
   const z = Math.max(0.4, normalQuantile(target));
   const count = opts.count ?? 3;
   const min = opts.min ?? step;
@@ -151,7 +152,7 @@ export function safeLineSet(
   const over: number[] = [];
   const under: number[] = [];
   for (let i = 0; i < count; i++) {
-    const distance = (z + i * 0.32) * spread;
+    const distance = (z + i * 0.45) * spread;
     const o = clean(mean - distance);
     const u = clean(mean + distance);
     if (o >= min && (opts.max === undefined || o <= opts.max)) over.push(o);
@@ -599,7 +600,12 @@ export function buildMarkets(fixture: Fixture, core: MarketModel): Market[] {
   }
 
   if (fixture.sport === 'tennis') {
-    const bestOfFive = fixture.bestOfFive ?? (fixture.leagueId === 'grandslam' && home.elo >= 2100 && away.elo >= 2100);
+    // Keep the format decision identical to tennisCore(): a Grand Slam profile
+    // is best-of-five regardless of the two players' Elo, otherwise the market
+    // ladder is built for 22.5 games while the model prices 34.5.
+    const league = fixtureLeague(fixture);
+    const tennisProfile = scoringProfile('tennis', fixture.leagueId, `${league.name} ${league.country ?? ''}`);
+    const bestOfFive = fixture.bestOfFive ?? tennisProfile.key === 'slam';
     const p = core.home;
     let lo = 0.01;
     let hi = 0.99;
@@ -647,7 +653,9 @@ export function buildMarkets(fixture: Fixture, core: MarketModel): Market[] {
     // from the format the model actually priced. The spread follows the same
     // shape the model quotes (root-mean scaling, ~4.4 games on a 23-game match)
     // instead of a flat 3.6 that made an 18.5 over look like gold.
-    const formatGames = bestOfFive ? 38.5 : 22.5;
+    // The competition profile is the consensus for this format. Reusing the
+    // old hard-coded 22.5 for a major pulled the prior 6 games below the model
+    // and manufactured a first-set prior that the audit flagged.
     const gamesSd = Math.max(3.2, Math.sqrt(Math.max(6, gamesMean)) * 0.92);
     numericTotal(
       'games',
@@ -655,7 +663,7 @@ export function buildMarkets(fixture: Fixture, core: MarketModel): Market[] {
       'Games in the match',
       gamesMean,
       gamesSd,
-      { step: 1, min: 12.5, count: 2, priorMean: 0.5 * gamesMean + 0.5 * formatGames, priorSd: gamesSd * 1.08 },
+      { step: 1, min: 12.5, count: 2, priorMean: gamesMean, priorSd: gamesSd * 1.08 },
       'match'
     );
   }

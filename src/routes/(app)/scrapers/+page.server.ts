@@ -1,3 +1,5 @@
+export const prerender = true;
+
 import { DATA_SOURCES } from '#lib/data/catalog';
 import { getScrapeJobs } from '#lib/engine/analytics';
 import { scraperCapabilities } from '#lib/server/scrapers';

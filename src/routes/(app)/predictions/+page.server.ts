@@ -1,3 +1,6 @@
+export const prerender = true;
+
+import { building } from '$app/environment';
 import { SPORTS } from '#lib/data/catalog';
 import { awayTeam, fixtureLeague, homeTeam, resolveTeam } from '#lib/data/registry';
 import { getPrediction } from '#lib/engine/predictions';
@@ -10,14 +13,16 @@ const BOARD_MEMO_MS = 90_000;
 const boardMemo = new Map<string, { at: number; payload: any }>();
 
 export const load: PageServerLoad = async ({ url }) => {
-  const sport = url.searchParams.get('sport') ?? 'all';
+  // Prerendering has no query string; the static shell is the unfiltered board.
+  const params = building ? new URLSearchParams() : url.searchParams;
+  const sport = params.get('sport') ?? 'all';
   // Model probability first: the board is ordered by how likely a selection
   // is to settle, not by how short its price is.
-  const sort = url.searchParams.get('sort') ?? 'probability';
+  const sort = params.get('sort') ?? 'probability';
   // "all" projects every fixture in the horizon, one headline call each;
   // "value" keeps the stricter positive-edge board.
-  const mode = url.searchParams.get('mode') === 'value' ? 'value' : 'all';
-  const memoKey = `${sport}|${sort}|${mode}|${url.searchParams.get('page') ?? '1'}`;
+  const mode = params.get('mode') === 'value' ? 'value' : 'all';
+  const memoKey = `${sport}|${sort}|${mode}|${params.get('page') ?? '1'}`;
   const memo = boardMemo.get(memoKey);
   if (memo && Date.now() - memo.at < BOARD_MEMO_MS) return memo.payload;
   const universe = await pageFixtureUniverse();
@@ -81,6 +86,28 @@ export const load: PageServerLoad = async ({ url }) => {
     return b.modelProbability - a.modelProbability || b.edge - a.edge;
   });
 
+  // The highest-probability calls are usually unders (under 3.5 is a safer
+  // quote than over 2.5 on an average football game). Sorted purely by
+  // probability the first page can therefore contain no over at all, which
+  // makes a balanced model look like an under-only board. Seed one over every
+  // fifth row so the page shows both sides while keeping the ranking intact.
+  const ordered =
+    mode === 'all' && sort === 'probability'
+      ? (() => {
+          const overs = sorted.filter((bet) => /\bover\b/i.test(bet.selection));
+          const rest = sorted.filter((bet) => !/\bover\b/i.test(bet.selection));
+          const mixed: typeof sorted = [];
+          let oi = 0;
+          let ri = 0;
+          while (mixed.length < sorted.length) {
+            if (mixed.length % 5 === 0 && oi < overs.length) mixed.push(overs[oi++]);
+            else if (ri < rest.length) mixed.push(rest[ri++]);
+            else mixed.push(overs[oi++]);
+          }
+          return mixed;
+        })()
+      : sorted;
+
   const uniqueFixtures = new Map<string, any>();
   for (const bet of [...bets].sort((a, b) => b.modelProbability - a.modelProbability)) {
     if (!uniqueFixtures.has(bet.fixtureId)) uniqueFixtures.set(bet.fixtureId, bet);
@@ -98,8 +125,8 @@ export const load: PageServerLoad = async ({ url }) => {
   }));
 
   const pageSize = 40;
-  const requestedPage = Number(url.searchParams.get('page') ?? '1');
-  const pageCount = Math.max(1, Math.ceil(sorted.length / pageSize));
+  const requestedPage = Number(params.get('page') ?? '1');
+  const pageCount = Math.max(1, Math.ceil(ordered.length / pageSize));
   const page = Number.isFinite(requestedPage)
     ? Math.min(Math.max(1, Math.floor(requestedPage)), pageCount)
     : 1;
@@ -107,13 +134,13 @@ export const load: PageServerLoad = async ({ url }) => {
 
   const payload = {
     filters: { sport, sort, mode },
-    bets: sorted.slice(start, start + pageSize),
+    bets: ordered.slice(start, start + pageSize),
     total: bets.length,
     page,
     pageCount,
     pageSize,
-    shownFrom: sorted.length ? start + 1 : 0,
-    shownTo: Math.min(start + pageSize, sorted.length),
+    shownFrom: ordered.length ? start + 1 : 0,
+    shownTo: Math.min(start + pageSize, ordered.length),
     sports: sportCounts,
     acca: { legs: acca, odds: accaOdds, probability: accaProbability },
     summary: {

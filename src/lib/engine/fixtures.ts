@@ -86,6 +86,35 @@ function formString(rand: () => number): FormResult[] {
 }
 
 /**
+ * Average attack/defence rating for a competition, used to centre team
+ * strength. The catalogue and the live provider do not share a rating scale:
+ * a catalogue side sits near 1.54 attack while a provider-inferred side sits
+ * near 1.62. Comparing those raw numbers against 1.0 silently added ~30% to
+ * every total and produced an over-only board. Ratings are therefore expressed
+ * relative to their own competition's average, falling back to the sport's
+ * average when a competition has too few sides to estimate one.
+ */
+const RATING_BASELINE: Record<SportId, { attack: number; defence: number }> = {
+  football: { attack: 1.62, defence: 1.04 },
+  basketball: { attack: 1.12, defence: 1.12 },
+  tennis: { attack: 1.12, defence: 1.12 },
+  icehockey: { attack: 1.11, defence: 1.11 },
+  baseball: { attack: 1.09, defence: 1.09 }
+};
+
+function ratingBaseline(sport: SportId, leagueId: string): { attack: number; defence: number } {
+  const all = Object.values(TEAM_MAP).filter((team) => team.sport === sport);
+  const league = all.filter((team) => team.leagueId === leagueId);
+  const pool = league.length >= 4 ? league : all;
+  if (!pool.length) return RATING_BASELINE[sport] ?? { attack: 1, defence: 1 };
+  const average = (pick: (team: Team) => number) =>
+    pool.reduce((sum, team) => sum + (Number.isFinite(pick(team)) ? pick(team) : 1), 0) / pool.length;
+  const attack = average((team) => team.attack) || 1;
+  const defence = average((team) => team.defence) || 1;
+  return { attack, defence };
+}
+
+/**
  * Expected score for a fixture, scaled by its competition.
  *
  * `base` is the competition's own per-team scoring rate, never a global
@@ -95,16 +124,22 @@ function formString(rand: () => number): FormResult[] {
 export function expectedScore(sport: SportId, home: Team, away: Team, homeAdv = 1, leagueName?: string) {
   const eloDiff = home.elo - away.elo;
   const profile = scoringProfile(sport, home.leagueId, leagueName);
+  const baseline = ratingBaseline(sport, home.leagueId);
+  // Relative strength: 1.0 is an average side in this competition, whether the
+  // feed labels it 1.54 or 1.62. The 0.45 damping stops one elite attack from
+  // turning a league-average fixture into a four-goal projection.
+  const relative = (value: number, base: number) => clamp((Number.isFinite(value) ? value : base) / Math.max(0.2, base), 0.55, 1.6);
+  const attackH = 1 + (relative(home.attack, baseline.attack) - 1) * 0.45;
+  const attackA = 1 + (relative(away.attack, baseline.attack) - 1) * 0.45;
+  const defH = 1 + (relative(home.defence, baseline.defence) - 1) * 0.45;
+  const defA = 1 + (relative(away.defence, baseline.defence) - 1) * 0.45;
 
   if (sport === 'football' || sport === 'icehockey') {
-    // Team strength moves the split, the competition sets the total. Exponents
-    // above 1 used to compound a 1.2 attack into a four-goal expectation.
-    const attackH = 1 + (home.attack - 1) * 0.45;
-    const attackA = 1 + (away.attack - 1) * 0.45;
-    const defH = 1 + (home.defence - 1) * 0.45;
-    const defA = 1 + (away.defence - 1) * 0.45;
+    // Home advantage moves the split without changing the competition's total:
+    // the away multiplier is the mirror of the home multiplier.
+    const awayAdv = 2 - homeAdv;
     const h = clamp(profile.perTeam * attackH * defA * homeAdv * (1 + eloDiff / 14000), profile.perTeam * 0.28, profile.perTeam * 2.05);
-    const a = clamp(profile.perTeam * attackA * defH * 0.9 * (1 - eloDiff / 14000), profile.perTeam * 0.24, profile.perTeam * 1.95);
+    const a = clamp(profile.perTeam * attackA * defH * awayAdv * (1 - eloDiff / 14000), profile.perTeam * 0.24, profile.perTeam * 1.95);
     // Never let one fixture escape its competition's scoring envelope.
     const total = h + a;
     const ceiling = profile.total * 1.3;
@@ -118,11 +153,15 @@ export function expectedScore(sport: SportId, home: Team, away: Team, homeAdv = 
 
   if (sport === 'basketball') {
     // Possession-based: the competition sets the pace, the teams shift it.
-    const pace = (1 + (home.attack - 1) * 0.42) * (1 + (away.defence - 1) * 0.42);
-    const paceA = (1 + (away.attack - 1) * 0.42) * (1 + (home.defence - 1) * 0.42);
+    // The old +2.2 on the home side was a hidden total boost: every basketball
+    // game was projected ~4.4 points above its league's scoring level, which is
+    // why unders almost never cleared the board. Home edge is margin-only.
+    const pace = (1 + (relative(home.attack, baseline.attack) - 1) * 0.42) * (1 + (relative(away.defence, baseline.defence) - 1) * 0.42);
+    const paceA = (1 + (relative(away.attack, baseline.attack) - 1) * 0.42) * (1 + (relative(home.defence, baseline.defence) - 1) * 0.42);
     const eloPoints = eloDiff / 30;
-    const h = clamp(profile.perTeam * pace + eloPoints + 2.2, profile.perTeam * 0.78, profile.perTeam * 1.16);
-    const a = clamp(profile.perTeam * paceA - eloPoints, profile.perTeam * 0.76, profile.perTeam * 1.14);
+    const homeEdge = 1.4;
+    const h = clamp(profile.perTeam * pace + eloPoints + homeEdge, profile.perTeam * 0.78, profile.perTeam * 1.16);
+    const a = clamp(profile.perTeam * paceA - eloPoints - homeEdge, profile.perTeam * 0.76, profile.perTeam * 1.14);
     const total = h + a;
     const ceiling = profile.total * 1.12;
     if (total > ceiling) {
@@ -133,8 +172,9 @@ export function expectedScore(sport: SportId, home: Team, away: Team, homeAdv = 
   }
 
   if (sport === 'baseball') {
-    const h = clamp((home.attack / 1.03) * profile.perTeam * (away.defence / 1.02) * homeAdv + eloDiff / 260, profile.perTeam * 0.45, profile.perTeam * 1.9);
-    const a = clamp((away.attack / 1.03) * profile.perTeam * (home.defence / 1.02) - eloDiff / 280, profile.perTeam * 0.4, profile.perTeam * 1.8);
+    const awayAdv = 2 - homeAdv;
+    const h = clamp(attackH * profile.perTeam * defA * homeAdv + eloDiff / 260, profile.perTeam * 0.45, profile.perTeam * 1.9);
+    const a = clamp(attackA * profile.perTeam * defH * awayAdv - eloDiff / 280, profile.perTeam * 0.4, profile.perTeam * 1.8);
     return { home: h, away: a };
   }
 

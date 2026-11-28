@@ -1,3 +1,5 @@
+export const prerender = true;
+
 import { getAnalytics, getBankroll, getMetrics, getPaperBets } from '#lib/engine/analytics';
 import type { PageServerLoad } from './$types';
 

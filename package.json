@@ -27,6 +27,7 @@
     "pwa:screenshots": "node scripts/capture-pwa-screenshots.mjs",
     "pwa:verify": "node scripts/verify-pwa.mjs",
     "audit:markets": "tsx scripts/audit/markets.ts",
+    "audit:totals": "tsx scripts/audit/totals-backtest.ts",
     "audit:schedule": "node scripts/audit/schedule-order.mjs",
     "audit:pwa": "node scripts/audit/pwa-runtime.mjs",
     "ci:install": "node scripts/install-ci.mjs"

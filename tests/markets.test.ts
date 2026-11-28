@@ -187,3 +187,64 @@ describe('totals and handicap markets', () => {
     }
   });
 });
+
+
+describe('competition scoring differentiation', () => {
+  it('ranks high-scoring competitions above defensive ones', () => {
+    const football = (id: string, name: string) => scoringProfile('football', id, name).total;
+    // The leagues named in the model brief: Netherlands/Belgium/Scotland run
+    // hotter than Argentina/Brazil/Nigeria. A single global football total used
+    // to flatten this distinction and leave every board on the same over.
+    for (const hot of [football('eredivisie', 'Eredivisie'), football('belgian', 'Belgian Pro League'), football('scottish', 'Scottish Premiership')]) {
+      for (const cold of [football('argentina', 'Liga Profesional Argentina'), football('brasileirao', 'Brasileirao Serie A'), football('npfl', 'Nigeria Premier Football League')]) {
+        expect(hot).toBeGreaterThan(cold + 0.4);
+      }
+    }
+    // Basketball is not one number either: the NBA runs far above the WNBA,
+    // which in turn runs above NCAA women's basketball.
+    expect(scoringProfile('basketball', 'nba', 'NBA').total).toBeGreaterThan(scoringProfile('basketball', 'wnba', 'WNBA').total + 40);
+    expect(scoringProfile('basketball', 'wnba', 'WNBA').total).toBeGreaterThan(scoringProfile('basketball', 'ncaa-w', 'NCAA Women').total + 15);
+  });
+
+  it('centres every scheduled projection on its competition total', () => {
+    for (const fixture of getFixtures().filter((f) => f.status === 'scheduled')) {
+      const league = fixtureLeague(fixture);
+      const profile = scoringProfile(fixture.sport, fixture.leagueId, `${league.name} ${league.country ?? ''}`);
+      const total = getPrediction(fixture).expectedGoals.total;
+      // Rating scales are centred per competition; without that centring every
+      // football total ran ~30% above its league and every basketball total
+      // ~4 points above, which is what made the board over-only.
+      expect(total).toBeGreaterThan(profile.total * 0.82);
+      expect(total).toBeLessThan(profile.total * 1.18);
+    }
+  });
+
+  it('publishes both over and under calls in every sport', () => {
+    const bySport = new Map<string, { over: number; under: number; headlineUnder: number; valueUnder: number }>();
+    for (const fixture of getFixtures()) {
+      const card = getPrediction(fixture);
+      const bucket = bySport.get(fixture.sport) ?? { over: 0, under: 0, headlineUnder: 0, valueUnder: 0 };
+      for (const rec of card.recommendations) {
+        if (/\bover\b/i.test(rec.selection)) bucket.over += 1;
+        if (/\bunder\b/i.test(rec.selection)) bucket.under += 1;
+      }
+      if (/\bunder\b/i.test(card.recommended?.selection ?? '')) bucket.headlineUnder += 1;
+      bucket.valueUnder += card.valueBets.filter((bet) => /\bunder\b/i.test(bet.selection)).length;
+      bySport.set(fixture.sport, bucket);
+    }
+    for (const [sport, bucket] of bySport) {
+      expect(bucket.over, `${sport} has no over projection`).toBeGreaterThan(0);
+      expect(bucket.under, `${sport} has no under projection`).toBeGreaterThan(0);
+    }
+    expect([...bySport.values()].reduce((sum, b) => sum + b.headlineUnder, 0)).toBeGreaterThan(0);
+    expect([...bySport.values()].reduce((sum, b) => sum + b.valueUnder, 0)).toBeGreaterThan(0);
+    // Headline overs must exist too: the original bug was 103 over / 40 under,
+    // and the first correction over-swung to zero football over headlines. A
+    // small baseball slate can legitimately have no over headline, so the
+    // aggregate is the guard.
+    const headlineOvers = getFixtures()
+      .map((f) => getPrediction(f).recommended?.selection ?? '')
+      .filter((selection) => /\bover\b/i.test(selection));
+    expect(headlineOvers.length).toBeGreaterThan(0);
+  });
+});

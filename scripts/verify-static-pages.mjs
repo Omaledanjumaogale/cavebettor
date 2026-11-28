@@ -13,28 +13,36 @@ import path from 'node:path';
 const root = path.resolve(import.meta.dirname, '..');
 const output = path.join(root, '.svelte-kit/cloudflare');
 
+// Every page that carries `export const prerender = true` must appear here.
+// These are served by Cloudflare Assets, never by the 10 ms Worker: the app
+// pages used to exhaust the free-plan CPU budget on every cold request.
 const STATIC_PAGES = [
   { path: '/', file: 'index.html' },
-  { path: '/pricing', file: 'pricing.html' }
+  { path: '/pricing', file: 'pricing.html' },
+  { path: '/offline', file: 'offline.html' },
+  { path: '/dashboard', file: 'dashboard.html' },
+  { path: '/predictions', file: 'predictions.html' },
+  { path: '/fixtures', file: 'fixtures.html' },
+  { path: '/live', file: 'live.html' },
+  { path: '/odds', file: 'odds.html' },
+  { path: '/models', file: 'models.html' },
+  { path: '/scrapers', file: 'scrapers.html' },
+  { path: '/analytics', file: 'analytics.html' },
+  { path: '/paper', file: 'paper.html' },
+  { path: '/workspace', file: 'workspace.html' },
+  { path: '/sports', file: 'sports.html' },
+  { path: '/betslip', file: 'betslip.html' },
+  { path: '/settings', file: 'settings.html' }
 ];
 
 const DYNAMIC_ROUTES = [
   '/api/*',
   '/auth/*',
-  '/dashboard',
-  '/fixtures',
-  '/live',
-  '/odds',
-  '/predictions',
-  '/models',
-  '/scrapers',
-  '/analytics',
-  '/paper',
-  '/settings',
-  '/workspace',
   '/admin',
-  '/sports',
-  '/betslip'
+  '/admin/*',
+  '/fixtures/*',
+  '/teams/*',
+  '/sports/*'
 ];
 
 async function main() {
@@ -79,7 +87,7 @@ async function main() {
     return;
   }
 
-  console.log(`\nStatic pages: ${STATIC_PAGES.map((p) => p.path).join(', ')}`);
+  console.log(`\nStatic pages (${STATIC_PAGES.length}): ${STATIC_PAGES.map((p) => p.path).join(', ')}`);
   console.log(`Dynamic (Worker-backed): ${DYNAMIC_ROUTES.join(', ')}`);
 }
 
