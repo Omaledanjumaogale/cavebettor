@@ -18,8 +18,12 @@ function git(command) {
   }
 }
 
-const commit = process.env.GIT_COMMIT ?? git('rev-parse HEAD');
-const branch = process.env.GIT_BRANCH ?? git('rev-parse --abbrev-ref HEAD');
+const commit = process.env.GIT_COMMIT ?? process.env.WORKERS_CI_COMMIT_SHA ?? git('rev-parse HEAD');
+const gitBranch = git('rev-parse --abbrev-ref HEAD');
+const branch =
+  process.env.GIT_BRANCH ??
+  process.env.WORKERS_CI_BRANCH ??
+  (gitBranch && gitBranch !== 'HEAD' ? gitBranch : 'main');
 const pkg = JSON.parse(await (await import('node:fs/promises')).readFile(path.join(root, 'package.json'), 'utf8'));
 
 const info = {
