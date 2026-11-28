@@ -15,18 +15,46 @@
     "directory": ".svelte-kit/cloudflare",
     "binding": "ASSETS",
     "not_found_handling": "none",
-    // Static-first routing: the pre-rendered public pages and the build
-    // assets are served straight from the asset store without invoking the
-    // Worker. Only the routes that genuinely need the backend are listed
-    // here, so page loads stop consuming the shared Functions allowance.
+    // Static-first routing: the pre-rendered public pages are served from the
+    // asset store. App pages pass through the Worker so the hook can hand
+    // anonymous, query-free views back to Assets; a filter query or a signed-in
+    // session falls through to the live SvelteKit load. Backend, auth, admin
+    // and dynamic detail routes always run the Worker.
     "run_worker_first": [
       // Backend endpoints and private/admin screens.
       "/api/*",
       "/auth/*",
       "/admin",
       "/admin/*",
-      // Dynamic detail pages only. Their parent indexes (/fixtures, /sports,
-      // /teams) are pre-rendered and must be served straight from Assets.
+      // The app pages are static assets, but they pass through the Worker so
+      // the hook can hand anonymous, query-free views straight back to Assets.
+      // A filter/pagination query or a signed-in session needs the live server
+      // load; without this route the static page would silently ignore ?sport.
+      "/dashboard",
+      "/dashboard/__data.json",
+      "/predictions",
+      "/predictions/__data.json",
+      "/fixtures",
+      "/live",
+      "/live/__data.json",
+      "/odds",
+      "/odds/__data.json",
+      "/models",
+      "/models/__data.json",
+      "/scrapers",
+      "/scrapers/__data.json",
+      "/analytics",
+      "/analytics/__data.json",
+      "/paper",
+      "/paper/__data.json",
+      "/workspace",
+      "/workspace/__data.json",
+      "/sports",
+      "/betslip",
+      "/betslip/__data.json",
+      "/settings",
+      "/settings/__data.json",
+      // Dynamic detail pages only.
       "/fixtures/*",
       "/teams/*",
       "/sports/*"
