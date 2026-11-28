@@ -24,10 +24,13 @@ async function check(label, url, expectations = {}) {
   try {
     const res = await fetch(url, { redirect: 'manual' });
     const contentType = res.headers.get('content-type') ?? '';
-    const ok = expectations.allow404 ? res.ok || res.status === 404 : res.ok;
+    const redirected = res.status >= 300 && res.status < 400;
+    const ok = expectations.allow404
+      ? res.ok || res.status === 404
+      : res.ok || (expectations.allowRedirect === true && redirected);
     console.log(`${ok ? '✓' : '✗'} ${label.padEnd(46)} ${res.status} ${contentType}`);
     if (!ok) failures.push(`${label} returned ${res.status}`);
-    if (expectations.type && !contentType.includes(expectations.type)) {
+    if (expectations.type && !redirected && !contentType.includes(expectations.type)) {
       failures.push(`${label} served ${contentType || 'no content-type'}, expected ${expectations.type}`);
     }
     if (expectations.contains) {
@@ -95,6 +98,34 @@ async function main() {
     if (scope && !scope.includes('/')) failures.push('sw.js has a scope narrower than the app');
   }
 
+  // Every user-facing route family, so a deploy cannot pass while a page is
+  // returning a 404 or a bare error shell.
+  const pages = [
+    ['dashboard', '/dashboard'],
+    ['predictions', '/predictions'],
+    ['fixtures', '/fixtures'],
+    ['live', '/live'],
+    ['odds', '/odds'],
+    ['models', '/models'],
+    ['scrapers', '/scrapers'],
+    ['analytics', '/analytics'],
+    ['paper', '/paper'],
+    ['workspace', '/workspace'],
+    ['sports', '/sports'],
+    ['betslip', '/betslip'],
+    ['settings', '/settings'],
+    ['sport detail', '/sports/football'],
+    ['team detail', '/teams/arsenal'],
+    ['auth login', '/auth/login'],
+    ['auth register', '/auth/register'],
+    ['auth admin', '/auth/admin'],
+    ['admin', '/admin', { allowRedirect: true }],
+    ['admin shortlist', '/admin/shortlist', { allowRedirect: true }]
+  ];
+  for (const [label, route, expectations = {}] of pages) {
+    await check(label, `${base}${route}`, { type: 'text/html', ...expectations });
+  }
+
   await check('offline shell', `${base}/offline`, { type: 'text/html' });
   await check('apple touch icon', `${base}/icons/apple-touch-icon.png`, { type: 'image/png' });
   await check('E-WIN descriptor', `${base}/.well-known/ewin-app.json`, {
@@ -108,7 +139,9 @@ async function main() {
   await check('installable app', `${base}/dashboard`, { type: 'text/html', contains: 'manifest.webmanifest' });
 
   const expectedCommit = process.env.EXPECTED_COMMIT?.trim();
-  const buildInfo = await fetch(`${base}/build-info.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  const buildInfo = await fetch(`${base}/build-info.json?v=${Date.now()}`)
+    .then((r) => (r.ok ? r.json() : null))
+    .catch(() => null);
   if (buildInfo?.commit) {
     console.log(`✓ running commit ${buildInfo.commit.slice(0, 8)} (${buildInfo.builtAt})`);
     if (expectedCommit && buildInfo.commit !== expectedCommit) {

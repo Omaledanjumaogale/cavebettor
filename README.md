@@ -101,17 +101,21 @@ The deployment workflow lives at `.github/workflows/ci.yml`; `ops/ci/github-acti
 canonical template and `npm run ci:install` copies it into place (the `workflow` scope is required
 to push workflow files).
 
-Every push to `main` validates assets, the PWA contract, types, unit tests, the market board and the
-production build, then deploys the Worker and verifies the live commit. Configure the two repository
-secrets once:
+Every push to `main` triggers the connected Cloudflare Workers Build, which builds and deploys
+`cavebettor-app` from the root `wrangler.toml`. In parallel, GitHub Actions validates assets, the PWA
+contract, types, unit tests, the market board and the production build, then waits for the live
+`build-info.json` to reach the pushed commit and runs the full `production:verify` route check. The
+same workflow keeps a manual deploy fallback for `workflow_dispatch`. Configure these repository
+secrets only for that fallback:
 
 ```bash
 gh secret set CLOUDFLARE_API_TOKEN --body "<token with Workers Scripts: Edit>"
 gh secret set CLOUDFLARE_ACCOUNT_ID --body "04ca38ff81dd0f1c0cdf584db3779aee"
 ```
 
-The deploy job fails when either secret is missing instead of staying green with a stale site, and
-`production:verify` refuses a deployment whose `build-info.json` does not match the pushed commit.
+The Cloudflare build is the automatic push-to-deploy path; a failed build or a stale live commit
+fails the verification job instead of leaving a silently stale site. `production:verify` refuses a
+deployment whose `build-info.json` does not match the pushed commit and checks every page family.
 The browser audits (`audit:schedule`, `audit:pwa`) still run locally against the deployed URL.
 
 ### Progressive web app
@@ -205,9 +209,13 @@ Worker.
 `wrangler.worker.jsonc` is retained only as a compatibility alias for existing Cloudflare build
 commands; keep it in sync with `wrangler.toml`. `wrangler.pages.toml` is the legacy Pages
 configuration for the `cavebettor` direct-upload project (`cavebettor.pages.dev`). That Pages
-project is not the production custom domain; `deploy:pages` is only an explicit manual fallback.
-GitHub Actions deploys the Worker on every push to `main`, and the same push can trigger a Worker
-build in Cloudflare once the Git integration points at `wrangler.toml`.
+project is not the production custom domain and connecting it to the repository does not deploy
+production; `deploy:pages` is only an explicit manual fallback.
+
+Cloudflare Workers Builds is connected to the `cavebettor-app` Worker and the GitHub repository, and
+builds every push to `main` using the root `wrangler.toml`. That is the automatic deployment path.
+GitHub Actions validates the same commit and then proves the live domain is serving it; use
+`workflow_dispatch` (or `npm run deploy:cloudflare`) only when you need the manual fallback.
 
 Set production values as Worker/Pages secrets (never commit them):
 

@@ -61,10 +61,13 @@ jobs:
       - name: Verify static pages exist
         run: npm run verify:static
 
+  # Cloudflare Workers Builds is the push-to-deploy path: it is connected to
+  # this repository and reads the root wrangler.toml. Keep this job as an
+  # explicit manual fallback for a re-deploy of the latest main commit.
   deploy:
-    name: Deploy to Cloudflare
+    name: Deploy to Cloudflare (manual fallback)
     needs: validate
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -114,6 +117,47 @@ jobs:
 
       - name: Verify the production deployment
         if: steps.creds.outputs.ready == 'true'
+        run: npm run production:verify
+        env:
+          PRODUCTION_URL: https://cavebettor.ewinproject.org
+          EXPECTED_COMMIT: ${{ github.sha }}
+
+  verify-cloudflare:
+    name: Verify Cloudflare auto-deploy
+    needs: validate
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      # Workers Builds deploys independently of Actions. Poll the live build
+      # identity until Cloudflare has promoted this exact commit, then run the
+      # full production route check against the custom domain.
+      - name: Wait for the Cloudflare Workers Build
+        env:
+          PRODUCTION_URL: https://cavebettor.ewinproject.org
+          EXPECTED_COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 60); do
+            current=$(curl -fsS -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' \
+              "$PRODUCTION_URL/build-info.json" 2>/dev/null | jq -r '.commit // empty' || true)
+            if [ "$current" = "$EXPECTED_COMMIT" ]; then
+              echo "Cloudflare deployed $EXPECTED_COMMIT"
+              exit 0
+            fi
+            echo "attempt $attempt/60: production is at ${current:-unknown}"
+            sleep 10
+          done
+          echo "::error title=Cloudflare deploy timeout::Production did not reach $EXPECTED_COMMIT within 10 minutes."
+          exit 1
+
+      - name: Verify production pages and assets
         run: npm run production:verify
         env:
           PRODUCTION_URL: https://cavebettor.ewinproject.org
