@@ -50,6 +50,71 @@ function bucket(): R2BucketLike | undefined {
   return cacheEnv()?.R2;
 }
 
+/**
+ * Filesystem mirror of the data plane.
+ *
+ * Pre-rendered pages are built on a machine with no R2 binding, so without a
+ * filesystem fallback every static page froze on the engine fallback universe
+ * even though the collector had filled R2 with real fixtures. The build seeds
+ * `.build-cache/` from R2 (`scripts/fetch-r2-snapshot.mjs`) and the same
+ * read/write path then serves the real provider feed at prerender time.
+ */
+const FS_DIR = process.env.CAVEBETTOR_CACHE_DIR || '.build-cache';
+
+interface FsLike {
+  readFile(path: string, enc: string): Promise<string>;
+  writeFile(path: string, body: string, enc: string): Promise<void>;
+  mkdir(path: string, opts: { recursive: boolean }): Promise<string | undefined>;
+  unlink(path: string): Promise<void>;
+}
+
+let fsMod: FsLike | null | undefined;
+
+async function fs(): Promise<FsLike | null> {
+  if (fsMod !== undefined) return fsMod;
+  try {
+    fsMod = (await import('node:fs/promises')) as unknown as FsLike;
+  } catch {
+    fsMod = null;
+  }
+  return fsMod;
+}
+
+async function fsReadMeta(key: string): Promise<CacheMeta | null> {
+  const mod = await fs();
+  if (!mod) return null;
+  try {
+    const body = await mod.readFile(`${FS_DIR}/${keyPath(key)}`, 'utf8');
+    const parsed = JSON.parse(body) as { value: unknown; storedAt: number; expiresAt: number };
+    if (!parsed || typeof parsed !== 'object' || !('value' in parsed)) return null;
+    return { key, body, contentType: 'application/json', storedAt: parsed.storedAt ?? 0, expiresAt: parsed.expiresAt ?? 0, bytes: body.length };
+  } catch {
+    return null;
+  }
+}
+
+async function fsWriteMeta(key: string, body: string): Promise<void> {
+  const mod = await fs();
+  if (!mod) return;
+  try {
+    const path = `${FS_DIR}/${keyPath(key)}`;
+    await mod.mkdir(path.slice(0, path.lastIndexOf('/')), { recursive: true });
+    await mod.writeFile(path, body, 'utf8');
+  } catch {
+    /* read-only filesystem or no fs — the in-memory copy still works */
+  }
+}
+
+async function fsDelete(key: string): Promise<void> {
+  const mod = await fs();
+  if (!mod) return;
+  try {
+    await mod.unlink(`${FS_DIR}/${keyPath(key)}`);
+  } catch {
+    /* already gone */
+  }
+}
+
 function keyPath(key: string): string {
   return `cavebettor/${key}.json`;
 }
@@ -91,7 +156,10 @@ export async function readCache<T = unknown>(key: string, allowStale = true): Pr
     }
   }
 
-  const hit = memory.get(key);
+  // No R2 binding (build time, local dev): read the filesystem mirror, then
+  // the in-process map.
+  const file = await fsReadMeta(key);
+  const hit = memory.get(key) ?? (file ? { body: file.body, storedAt: file.storedAt, expiresAt: file.expiresAt, bytes: file.bytes } : null);
   if (!hit) return null;
   const stale = hit.expiresAt <= Date.now();
   if (stale && !allowStale) return null;
@@ -107,7 +175,7 @@ export async function readCache<T = unknown>(key: string, allowStale = true): Pr
     expiresAt: hit.expiresAt,
     bytes: hit.bytes,
     stale,
-    source: 'memory'
+    source: file && !memory.has(key) ? 'r2' : 'memory'
   };
 }
 
@@ -133,6 +201,10 @@ export async function writeCache(key: string, value: unknown, ttlMs: number, pro
     } catch {
       /* keep the in-memory copy so the request still succeeds */
     }
+  } else {
+    // Build time / local dev: mirror the write so the next prerender (and the
+    // same build's later pages) see it.
+    await fsWriteMeta(key, body);
   }
 
   if (memory.size >= MAX_MEMORY_ENTRIES) {
@@ -153,6 +225,8 @@ export async function deleteCache(key: string): Promise<void> {
     } catch {
       /* already gone or permission issue — nothing else to do */
     }
+  } else {
+    await fsDelete(key);
   }
 }
 

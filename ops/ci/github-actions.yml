@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+  # The collector refreshes the R2 feed every 15 minutes, but prerendered
+  # pages only change on a build. Rebuild and publish every 6 hours so the
+  # board, live centre and results carry fresh provider data without a push.
+  schedule:
+    - cron: "7 */6 * * *"
 
 concurrency:
   group: cavebettor-${{ github.ref }}
@@ -25,7 +30,7 @@ jobs:
 
       - uses: actions/setup-node@v5
         with:
-          node-version: '22'
+          node-version: "22"
           cache: npm
 
       - name: Install dependencies
@@ -57,6 +62,10 @@ jobs:
         env:
           GIT_COMMIT: ${{ github.sha }}
           GIT_BRANCH: ${{ github.ref_name }}
+          # R2 Object Read: seeds .build-cache so prerendered pages carry the
+          # real provider feed instead of the engine fallback universe.
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
       - name: Verify static pages exist
         run: npm run verify:static
@@ -67,7 +76,7 @@ jobs:
   deploy:
     name: Deploy to Cloudflare (manual fallback)
     needs: validate
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -93,7 +102,7 @@ jobs:
       - uses: actions/setup-node@v5
         if: steps.creds.outputs.ready == 'true'
         with:
-          node-version: '22'
+          node-version: "22"
           cache: npm
 
       - name: Install dependencies
@@ -107,6 +116,8 @@ jobs:
           GIT_COMMIT: ${{ github.sha }}
           GIT_BRANCH: ${{ github.ref_name }}
           NODE_ENV: production
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
       - name: Publish the Worker with static assets
         if: steps.creds.outputs.ready == 'true'
@@ -133,7 +144,7 @@ jobs:
 
       - uses: actions/setup-node@v5
         with:
-          node-version: '22'
+          node-version: "22"
 
       # Workers Builds deploys independently of Actions. Poll the live build
       # identity until Cloudflare has promoted this exact commit, then run the
