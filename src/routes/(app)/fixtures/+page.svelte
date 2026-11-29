@@ -11,8 +11,10 @@
   let { data } = $props();
   let search = $state(untrack(() => data.filters.q));
 
+  // The board loads on all sports + upcoming + today. "Upcoming & live" keeps
+  // its own id so the URL can express it without being read as the default.
   const statuses = [
-    { id: 'all', label: 'Upcoming & live' },
+    { id: 'upcoming-live', label: 'Upcoming & live' },
     { id: 'live', label: 'Live' },
     { id: 'upcoming', label: 'Upcoming' },
     { id: 'value', label: 'With value' },
@@ -114,7 +116,7 @@
         </span>
         <span>{data.stats.leagues} competitions</span>
         <span class="h-1 w-1 rounded-full bg-fog-dim"></span>
-        <span>{data.filters.status === 'finished' ? 'Newest result first' : 'Next kick-off first'}</span>
+        <span>{data.filters.status === 'finished' ? 'Newest result first' : 'Kick-off order — earliest first, last game of the day last'}</span>
         <span class="h-1 w-1 rounded-full bg-fog-dim"></span>
         <span>{freshness}</span>
       </p>
@@ -187,13 +189,13 @@
       <Search size={13} class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-fog-dim" />
       <input class="input !py-2 pl-9 text-[11.5px]" placeholder="Team or club…" bind:value={search} />
     </form>
-    {#if data.filters.q || data.filters.league !== 'all' || data.filters.status !== 'all' || data.filters.sport !== 'all' || data.filters.within !== 'all'}
-      <button onclick={() => goto('/fixtures', { noScroll: true })} class="btn btn-ghost shrink-0 !px-2.5 !py-1.5 text-[10.5px]"><CircleX size={12} /> Clear</button>
+    {#if data.filters.q || data.filters.league !== 'all' || data.filters.status !== 'upcoming' || data.filters.sport !== 'all' || data.filters.within !== 'all' || data.filters.day !== data.today}
+      <button onclick={() => goto('/fixtures', { noScroll: true })} class="btn btn-ghost shrink-0 !px-2.5 !py-1.5 text-[10.5px]"><CircleX size={12} /> Reset to today</button>
     {/if}
   </div>
 
   <div class="scrollbar-none flex items-center gap-1.5 overflow-x-auto pb-0.5">
-    <button onclick={() => update({ day: 'all' })} class={`chip shrink-0 ${data.filters.day === 'all' ? '!border-lime/35 !bg-lime/10 !text-lime' : 'hover:!bg-white/[0.07]'}`}>Every day</button>
+    <button onclick={() => update({ day: 'every' })} class={`chip shrink-0 ${data.filters.day === 'all' ? '!border-lime/35 !bg-lime/10 !text-lime' : 'hover:!bg-white/[0.07]'}`}>Every day</button>
     {#each data.days as d}
       <button onclick={() => update({ day: d })} class={`chip shrink-0 ${data.filters.day === d ? '!border-lime/35 !bg-lime/10 !text-lime' : 'hover:!bg-white/[0.07]'}`}>{dayLabel(d)}</button>
     {/each}

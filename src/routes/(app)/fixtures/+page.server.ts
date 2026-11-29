@@ -16,10 +16,14 @@ export const load: PageServerLoad = async ({ url }) => {
   const params = building ? new URLSearchParams() : url.searchParams;
   const sport = params.get('sport') ?? 'all';
   const league = params.get('league') ?? 'all';
-  const status = params.get('status') ?? 'all';
+  // Defaults on every fresh page load: all sports, upcoming fixtures, today's
+  // schedule. The board a subscriber lands on is "what is next today", not a
+  // mixed bag of every status. "Upcoming & live" stays one chip away.
+  const status = ['upcoming-live', 'live', 'upcoming', 'value', 'finished'].includes(params.get('status') ?? '')
+    ? (params.get('status') as string)
+    : 'upcoming';
   const q = (params.get('q') ?? '').toLowerCase();
   const view = params.get('view') === 'table' ? 'table' : 'grid';
-  const day = params.get('day') ?? 'all';
   // Kick-off window: "next hour" through "next 24 hours".
   const within = params.get('within') ?? 'all';
   const page = Math.max(1, Number(params.get('page') ?? '1') || 1);
@@ -30,6 +34,10 @@ export const load: PageServerLoad = async ({ url }) => {
   const dayKey = (iso: string) => iso.slice(0, 10);
   const today = new Date().toISOString().slice(0, 10);
   const days = [...new Set(all.map((f) => dayKey(f.kickoff)))].sort();
+  // Day filter: absent or "today" means today's date at request time; "every"
+  // lifts the day filter entirely. Anything else is an explicit ISO date.
+  const rawDay = params.get('day') ?? '';
+  const day = rawDay === 'every' ? 'all' : rawDay && /^\d{4}-\d{2}-\d{2}$/.test(rawDay) ? rawDay : today;
 
   const WINDOWS: Record<string, number> = { '1h': 1, '3h': 3, '6h': 6, '12h': 12, '24h': 24 };
   const windowHours = WINDOWS[within] ?? 0;
@@ -46,9 +54,9 @@ export const load: PageServerLoad = async ({ url }) => {
     if (sport !== 'all' && f.sport !== sport) return false;
     if (league !== 'all' && f.leagueId !== league) return false;
     if (day !== 'all' && dayKey(f.kickoff) !== day) return false;
-    // "All fixtures" means everything still to play or in play — results live
-    // in the Finished tab, never in the upcoming list.
-    if (status === 'all' && f.status === 'finished') return false;
+    // "Upcoming & live" means everything still to play or in play — results
+    // live in the Finished tab, never in the upcoming list.
+    if (status === 'upcoming-live' && f.status === 'finished') return false;
     if (status === 'live' && f.status !== 'live' && f.status !== 'halftime') return false;
     if (status === 'upcoming' && f.status !== 'scheduled') return false;
     if (status === 'finished' && !inResultsWindow(f)) return false;
@@ -124,7 +132,7 @@ export const load: PageServerLoad = async ({ url }) => {
   return {
     filters: { sport, league, status, q, view, day, within },
     ordering: {
-      by: status === 'finished' ? 'finishedAt:desc' : 'kickoff:asc',
+      by: status === 'finished' ? 'finishedAt:desc' : 'kickoff:asc', // earliest kick-off first, last game of the day last
       generatedAt: new Date().toISOString(),
       nextUpId
     },

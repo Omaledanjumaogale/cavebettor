@@ -19,7 +19,6 @@ import {
   clamp,
   confidenceFor,
   fairOdds,
-  hashString,
   jitter,
   kellyFraction,
   normalCdf,
@@ -1077,70 +1076,20 @@ function selectRecommendations(markets: Market[], fixture: Fixture, expectedTota
   });
   const pool = headlinePool.length ? headlinePool : primaryPool.length ? primaryPool : board;
 
-  // Headline diversity: the best pick from each market family, then rotate
-  // deterministically among those within 15% of the top score. The fixture
-  // id holds the choice still across refreshes while preventing a whole day
-  // of football from reading 'over 1.5'.
-  const familyOf = (row: Candidate) => {
-    if (row.marketId === '1x2' || row.marketId === 'ml') return 'straight';
-    if (row.marketId === 'dc' || row.marketId === 'dnb') return row.marketId;
-    if (row.marketId === 'btts') return 'btts';
-    if (/^teamtotal/.test(row.marketId)) return 'team-total';
-    if (/^(ah|spread|puck|runline|sethcp)/.test(row.marketId)) return 'handicap';
-    const totals = readTotals(row);
-    if (totals) return `totals-${totals.scope}`;
-    return row.marketId;
-  };
-  const byFamily = new Map<string, Candidate>();
-  // The match-total family carries both directions, but only one reaches the
-  // headline. Choosing by strike rate alone always lands on the safer under.
-  // Let the model's central over line speak when it is publishable; otherwise
-  // the under is the honest side. This keeps high-scoring competitions on
-  // overs and low-scoring competitions on unders instead of one global lean.
-  const centralOver = totals.find(
-    (row) => row.scope === 'match' && row.direction === 'over' && (row.line ?? 0) >= 2.5
-  );
-  // Football is the sport where the safe line is systematically the under:
-  // a 2.8-goal projection makes under 4.5 a 78% shot and over 2.5 a coin flip.
-  // Lead with the central over only when it is a publishable call; otherwise
-  // the under is the honest side. Basketball, hockey and tennis have enough
-  // scoring that both central sides are priced, so their score ranking already
-  // produces a mix and is left alone.
-  const preferredTotalDirection: 'over' | 'under' | null =
-    fixture.sport === 'football'
-      ? centralOver && centralOver.modelProbability >= 0.58 && (expectedTotal ?? 0) >= 2.9
-        ? 'over'
-        : 'under'
-      : null;
-  const hasPreferredTotal =
-    preferredTotalDirection !== null &&
-    pool.some((row) => {
-      const totals = readTotals(row);
-      return totals?.scope === 'match' && totals.direction === preferredTotalDirection;
-    });
-  for (const row of pool) {
-    const key = familyOf(row);
-    if (key === 'totals-match' && hasPreferredTotal) {
-      const totals = readTotals(row);
-      if (!totals || totals.direction !== preferredTotalDirection) continue;
-    }
-    const incumbent = byFamily.get(key);
-    if (!incumbent || scoreOf(row) > scoreOf(incumbent)) byFamily.set(key, row);
-  }
-  const ranked = [...byFamily.values()].sort((a, b) => scoreOf(b) - scoreOf(a));
-  const best = scoreOf(ranked[0]);
-  const finalists = ranked.filter((row) => scoreOf(row) >= best * 0.85);
-  let anchor = finalists[hashString(fixture.id + 'anchor') % finalists.length];
-  // A football card is a goals card. When the central match total is a
-  // publishable call, lead with it even if a double chance or handicap has a
-  // slightly higher strike rate: otherwise the safe under wins every fixture
-  // and the board looks like it only ever projects unders.
-  if (preferredTotalDirection && hashString(fixture.id + 'total-lead') % 10 < 8) {
-    const preferred = totals.find(
-      (row) => row.scope === 'match' && row.direction === preferredTotalDirection
-    );
-    if (preferred && preferred.modelProbability >= 0.58 && preferred.odds >= 1.2) anchor = preferred;
-  }
+  // One headline rule for every sport and every surface: the lead story is the
+  // qualifying selection with the highest model probability (the qualifying
+  // %), then the highest published confidence, then the largest edge. No
+  // rotation, no sport-specific leaning — the fixtures board, each sport desk,
+  // the dashboard and the detail page all read this same first row, so the
+  // best-supported call on the fixture always leads.
+  if (!pool.length) return [];
+  const anchor = pool.reduce((lead, row) => {
+    if (row.modelProbability > lead.modelProbability + 1e-9) return row;
+    if (row.modelProbability < lead.modelProbability - 1e-9) return lead;
+    if (row.confidence > lead.confidence + 1e-9) return row;
+    if (row.confidence < lead.confidence - 1e-9) return lead;
+    return row.edge > lead.edge ? row : lead;
+  }, pool[0]);
   const rest = board
     .filter((row) => row !== anchor)
     .sort((a, b) => b.modelProbability - a.modelProbability || b.edge - a.edge);
