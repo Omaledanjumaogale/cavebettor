@@ -1,3 +1,5 @@
+export const prerender = true;
+
 import { building } from '$app/environment';
 import { LEAGUES, SPORTS, TEAM_MAP } from '#lib/data/catalog';
 import { fixtureLeague, homeTeam, awayTeam } from '#lib/data/registry';

@@ -1,3 +1,5 @@
+export const prerender = true;
+
 import { pageFixtureUniverse } from '#lib/server/feed';
 import { getPrediction } from '#lib/engine/predictions';
 import { fixtureLeague, homeTeam, awayTeam } from '#lib/data/registry';

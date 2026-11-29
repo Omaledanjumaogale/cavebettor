@@ -13,8 +13,6 @@
   import Gauge from '#lib/components/Gauge.svelte';
   import FormPills from '#lib/components/FormPills.svelte';
   import Sparkline from '#lib/components/Sparkline.svelte';
-  import GradeBadge from '#lib/components/GradeBadge.svelte';
-  import { gradeMarket, gradeOutcome, gradeSelection, type Grade } from '#lib/engine/grading';
   import { fmtNgn, pct, signed } from '#lib/engine/core';
   import { formatKickoff, formatDate, relativeTime } from '#lib/format';
 
@@ -22,7 +20,6 @@
   const { fixture, prediction, home, away, league } = $derived(data);
   const live = $derived(fixture.status === 'live' || fixture.status === 'halftime');
   const finished = $derived(fixture.status === 'finished');
-  const paper = $derived(fixture.source === 'engine');
   let tab = $state<'analysis' | 'markets' | 'stats' | 'lineups' | 'models'>('analysis');
   let starred = $state(false);
   let copied = $state(false);
@@ -51,41 +48,6 @@
   const topScores = $derived(prediction.topScorelines);
   const marketGroups = $derived(Array.from(new Set(prediction.markets.map((m: any) => m.group))));
   const shownMarkets = $derived(marketFilter === 'all' ? prediction.markets : prediction.markets.filter((m: any) => m.group === marketFilter));
-
-  /**
-   * Grade a published call against the final score. Prefers the full market
-   * context (outcome ids), falls back to market-id + selection grading so the
-   * frozen board calls grade even when the market row has moved.
-   */
-  function gradeCall(marketId?: string, outcomeId?: string, selection?: string): Grade {
-    if (!selection || !finished) return null;
-    const market =
-      (marketId && prediction.markets.find((m: any) => m.id === marketId)) ||
-      (outcomeId && prediction.markets.find((m: any) => m.outcomes.some((o: any) => o.id === outcomeId))) ||
-      prediction.markets.find((m: any) => m.outcomes.some((o: any) => o.label === selection));
-    if (market) {
-      const outcome = market.outcomes.find((o: any) => o.id === outcomeId || o.label === selection);
-      if (outcome) return gradeOutcome(fixture, market, outcome);
-    }
-    return marketId ? gradeSelection(fixture, marketId, selection) : null;
-  }
-
-  const recommendedGrade = $derived(gradeCall(prediction.recommended.marketId, prediction.recommended.outcomeId, prediction.recommended.selection));
-  const rankedGrades = $derived(new Map(rankedSelections.map((row: any) => [row.marketId + row.selection, gradeCall(row.marketId, row.outcomeId, row.selection)])));
-  const valueGrades = $derived(new Map(valueBets.map((bet: any) => [bet.marketId + bet.selection, gradeCall(bet.marketId, bet.outcomeId, bet.selection)])));
-  const outcomeGrades = $derived(
-    finished
-      ? new Map(prediction.markets.flatMap((m: any) => Object.entries(gradeMarket(fixture, m)).map(([outcomeId, grade]) => [`${m.id}:${outcomeId}`, grade] as const)))
-      : new Map<string, Grade>()
-  );
-  const gradeSummary = $derived(
-    finished
-      ? (() => {
-          const values = [...outcomeGrades.values()];
-          return { won: values.filter((g) => g === 'won').length, lost: values.filter((g) => g === 'lost').length, void: values.filter((g) => g === 'void').length, pending: values.filter((g) => g === null).length };
-        })()
-      : null
-  );
 
   /** The side of a market the consensus desk rates highest, when we have one. */
   function consensus(market: any) {
@@ -150,7 +112,7 @@
   </div>
 
   <!-- Match header -->
-  <div class={`panel relative overflow-hidden ${paper ? 'paper-desk' : ''}`}>
+  <div class="panel relative overflow-hidden">
     <div class="mesh pointer-events-none absolute inset-0 opacity-40"></div>
     <div class="pointer-events-none absolute -left-24 top-0 h-64 w-64 rounded-full opacity-[0.12] blur-3xl" style={`background:${league.colour}`}></div>
     <div class="relative p-4 sm:p-5">
@@ -161,9 +123,6 @@
           <span class="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-fog">
             {league.name}{#if league.country} · {league.country}{/if}{#if fixture.round} · {fixture.round}{/if}
           </span>
-          {#if paper}
-            <span class="chip paper-desk-chip">Simulated · engine</span>
-          {/if}
           {#if live}
             <span class="chip chip-mint"><span class="live-dot h-1.5 w-1.5 rounded-full bg-mint"></span>{fixture.period} · {fixture.minute}′</span>
           {:else if finished}
@@ -282,7 +241,7 @@
           <div class="relative flex flex-wrap items-start justify-between gap-3">
             <div class="min-w-0">
               <div class="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-lime"><Target size={12} /> Model recommendation</div>
-              <h2 class="display mt-1.5 flex items-center gap-2 text-[20px] font-bold text-white">{prediction.recommended.selection}<GradeBadge grade={recommendedGrade} size="md" /></h2>
+              <h2 class="display mt-1.5 text-[20px] font-bold text-white">{prediction.recommended.selection}</h2>
               <p class="mt-0.5 text-[11.5px] text-fog">{prediction.recommended.market} · {(prediction.recommended.modelProbability * 100).toFixed(1)}% model probability</p>
               <p class="mt-2 max-w-xl text-[11.5px] leading-relaxed text-white/70">{prediction.recommended.rationale}</p>
             </div>
@@ -317,7 +276,6 @@
                 <div class="min-w-0 flex-1">
                   <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                     <span class="truncate text-[12px] font-semibold text-white">{row.selection}</span>
-                    <GradeBadge grade={rankedGrades.get(row.marketId + row.selection) ?? null} size="xs" />
                     <span class="chip !px-1.5 !py-0 !text-[9px] capitalize">{row.marketGroup ?? 'market'}</span>
                   </div>
                   <div class="truncate text-[10px] text-fog-dim">{row.market}</div>
@@ -350,14 +308,13 @@
             <div class="table-wrap mt-2">
               <table class="data-table">
                 <thead>
-                  <tr><th>Market</th><th>Selection</th><th>Result</th><th class="text-right">Model</th><th class="text-right">Implied</th><th class="text-right">Best price</th><th class="text-right">Edge</th><th class="text-right">Stake</th></tr>
+                  <tr><th>Market</th><th>Selection</th><th class="text-right">Model</th><th class="text-right">Implied</th><th class="text-right">Best price</th><th class="text-right">Edge</th><th class="text-right">Stake</th></tr>
                 </thead>
                 <tbody>
                   {#each valueBets as bet}
                     <tr>
                       <td class="max-w-[160px] truncate text-[11px] text-fog">{bet.market}</td>
                       <td class="text-[11.5px] font-medium text-white">{bet.selection}</td>
-                      <td><GradeBadge grade={valueGrades.get(bet.marketId + bet.selection) ?? null} size="xs" /></td>
                       <td class="num text-right text-[11.5px]">{(bet.modelProbability * 100).toFixed(1)}%</td>
                       <td class="num text-right text-[11.5px] text-fog">{(bet.impliedProbability * 100).toFixed(1)}%</td>
                       <td class="num text-right text-[11.5px] font-semibold text-lime">{bet.odds.toFixed(2)} <span class="text-[9px] text-fog-dim">{bet.bookmaker}</span></td>
@@ -509,18 +466,10 @@
             <button onclick={() => (marketFilter = group)} class={`chip shrink-0 capitalize ${marketFilter === group ? '!border-lime/35 !bg-lime/10 !text-lime' : ''}`}>{group}</button>
           {/each}
         </div>
-        <div class="flex items-center gap-2">
-          {#if gradeSummary}
-            <span class="chip chip-mint !text-[9px]" title="Calls the model would have won at full time">{gradeSummary.won} won</span>
-            <span class="chip chip-rose !text-[9px]" title="Calls the model would have lost at full time">{gradeSummary.lost} lost</span>
-            {#if gradeSummary.void}<span class="chip !text-[9px]">{gradeSummary.void} push</span>{/if}
-            {#if gradeSummary.pending}<span class="chip !text-[9px]">{gradeSummary.pending} not gradeable</span>{/if}
-          {/if}
-          <span class="text-[10px] text-fog-dim">
-            {data.bookmakers.length} bookmakers compared · totals and handicaps set from this fixture's own projection
-            ({prediction.expectedGoals.home.toFixed(1)}–{prediction.expectedGoals.away.toFixed(1)}, {prediction.expectedGoals.total.toFixed(1)} {prediction.scoreUnit})
-          </span>
-        </div>
+        <span class="text-[10px] text-fog-dim">
+          {data.bookmakers.length} bookmakers compared · totals and handicaps set from this fixture's own projection
+          ({prediction.expectedGoals.home.toFixed(1)}–{prediction.expectedGoals.away.toFixed(1)}, {prediction.expectedGoals.total.toFixed(1)} {prediction.scoreUnit})
+        </span>
       </div>
 
       <div class="grid gap-3 md:grid-cols-2">
@@ -539,7 +488,7 @@
               </div>
               {#each market.outcomes as o}
                 <div class={`grid grid-cols-[1fr_42px_42px_38px_24px] items-center gap-1 rounded-lg px-1.5 py-2 text-[11px] sm:grid-cols-[1fr_52px_52px_44px_26px] sm:gap-1.5 ${o.value ? 'bg-lime/[0.06]' : ''}`}>
-                  <span class="truncate text-white/85">{o.label}{#if finished}<GradeBadge grade={outcomeGrades.get(`${market.id}:${o.id}`) ?? null} size="xs" />{/if} {#if o.trend > 0.02}<span class="text-[8px] text-rose">▼</span>{:else if o.trend < -0.02}<span class="text-[8px] text-mint">▲</span>{/if}</span>
+                  <span class="truncate text-white/85">{o.label} {#if o.trend > 0.02}<span class="text-[8px] text-rose">▼</span>{:else if o.trend < -0.02}<span class="text-[8px] text-mint">▲</span>{/if}</span>
                   <span class="num text-right text-fog">{(o.modelProbability * 100).toFixed(1)}%</span>
                   <span class="num text-right font-semibold text-lime">{o.bookOdds.toFixed(2)}</span>
                   <span class={`num text-right font-semibold ${o.edge > 0.025 ? 'text-mint' : 'text-fog-dim'}`}>{signed(o.edge * 100)}%</span>
