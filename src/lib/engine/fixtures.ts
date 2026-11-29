@@ -465,6 +465,7 @@ function makeFixture(leagueId: string, home: Team, away: Team, kickoff: Date, ro
 
   const fixture: Fixture = {
     id: `fx_${hashString(seed).toString(36)}`,
+    source: 'engine',
     sport,
     leagueId,
     homeId: home.id,

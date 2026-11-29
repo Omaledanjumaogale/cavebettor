@@ -9,6 +9,8 @@
   import KickoffClock from './KickoffClock.svelte';
   import TeamNameLink from './TeamNameLink.svelte';
   import ScoreProgression from './ScoreProgression.svelte';
+  import GradeBadge from './GradeBadge.svelte';
+  import { gradeSelection, type Grade } from '#lib/engine/grading';
 
   let { fixture, prediction }: { fixture: Fixture; prediction: PredictionCard } = $props();
 
@@ -18,6 +20,10 @@
   const live = $derived(fixture.status === 'live' || fixture.status === 'halftime');
   const finished = $derived(fixture.status === 'finished');
   const pick = $derived(prediction.valueBets[0]);
+  const call = $derived(pick ?? (prediction.recommended?.selection ? prediction.recommended : null));
+  const callGrade = $derived<Grade>(
+    finished && call ? gradeSelection(fixture, call.marketId ?? '', call.selection) : null
+  );
   const kickoffDate = $derived(new Date(fixture.kickoff));
   const dayLabel = $derived(kickoffDate.toLocaleDateString('en-NG', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' }));
   const timeLabel = $derived(kickoffDate.toLocaleTimeString('en-NG', { hour: '2-digit', minute: '2-digit', hour12: false }));
@@ -104,7 +110,7 @@
   <div class="flex items-center gap-2">
     <div class="min-w-[68px] text-right sm:min-w-[92px]">
       {#if pick}
-        <div class="truncate text-[9px] font-semibold uppercase tracking-wide text-fog-dim" title={pick.selection}>{pick.selection}</div>
+        <div class="flex items-center justify-end gap-1 truncate text-[9px] font-semibold uppercase tracking-wide text-fog-dim" title={pick.selection}>{pick.selection}<GradeBadge grade={callGrade} size="xs" /></div>
         <div class="num text-[13px] font-bold text-lime">{pick.odds.toFixed(2)}</div>
         <div class="num text-[10px] font-semibold text-mint">{(pick.modelProbability * 100).toFixed(0)}% · +{(pick.edge * 100).toFixed(1)}%</div>
       {:else}

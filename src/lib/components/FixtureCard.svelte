@@ -10,6 +10,8 @@
   import ProbabilityBar from './ProbabilityBar.svelte';
   import ScoreProgression from './ScoreProgression.svelte';
   import ConfidenceMeter from './ConfidenceMeter.svelte';
+  import GradeBadge from './GradeBadge.svelte';
+  import { gradeSelection, type Grade } from '#lib/engine/grading';
 
   let { fixture, prediction, compact = false }: { fixture: Fixture; prediction: PredictionCard; compact?: boolean } = $props();
   const league = $derived(fixtureLeague(fixture));
@@ -18,6 +20,10 @@
   const live = $derived(fixture.status === 'live' || fixture.status === 'halftime');
   const finished = $derived(fixture.status === 'finished');
   const topPick = $derived(prediction.valueBets[0]);
+  const call = $derived(topPick ?? (prediction.recommended?.selection ? prediction.recommended : null));
+  const callGrade = $derived<Grade>(
+    finished && call ? gradeSelection(fixture, call.marketId ?? '', call.selection) : null
+  );
 </script>
 
 <a
@@ -83,6 +89,7 @@
       {#if topPick}
         <div class="line-clamp-2 text-[11.5px] font-semibold leading-snug text-white">{topPick.selection}</div>
         <div class="mt-0.5 flex items-center gap-1.5 text-[10px]">
+          <GradeBadge grade={callGrade} size="xs" />
           <span class="num font-semibold text-lime">{topPick.odds.toFixed(2)}</span>
           <span class="text-fog-dim">·</span>
           <span class="num font-semibold text-mint">+{(topPick.edge * 100).toFixed(1)}% edge</span>

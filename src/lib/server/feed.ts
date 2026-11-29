@@ -547,7 +547,10 @@ function gradePicks(fixture: Fixture): GradedPick[] {
   }
   const candidates = [
     card.recommendations[0],
-    card.recommendations.find((rec) => /^(ou|total)/.test(rec.marketId || ''))
+    card.recommendations.find((rec) => /^(ou|total)/.test(rec.marketId || '')),
+    // Every board value call is archived too, so the learning loop can train
+    // per market group instead of only on the two headline picks.
+    ...card.valueBets
   ].filter((rec): rec is NonNullable<typeof rec> => Boolean(rec));
 
   const picks: GradedPick[] = [];
