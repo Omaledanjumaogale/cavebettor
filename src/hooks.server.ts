@@ -5,18 +5,9 @@ import { registerCacheEnv } from '#lib/server/cache';
 
 /** App pages that are emitted as static HTML at build time. */
 const STATIC_APP_PAGES = new Set([
-  '/dashboard',
-  '/predictions',
-  '/fixtures',
-  '/live',
-  '/odds',
   '/models',
   '/scrapers',
-  '/analytics',
-  '/paper',
   '/workspace',
-  '/sports',
-  '/betslip',
   '/settings'
 ]);
 
@@ -37,9 +28,8 @@ export const handle: Handle = async ({ event, resolve }) => {
   // client-side navigation.
   if (!building && event.request.method === 'GET') {
     const path = event.url.pathname.replace(/\/+$/, '') || '/';
-    const dataAsset = path.endsWith('/__data.json');
     const pageAsset = STATIC_APP_PAGES.has(path);
-    if ((pageAsset || dataAsset) && !event.url.search) {
+    if (pageAsset && !event.url.search) {
       const signedIn = (event.request.headers.get('cookie') ?? '').includes('cb_session=');
       if (!signedIn) {
         try {

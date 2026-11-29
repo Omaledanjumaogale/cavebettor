@@ -1,5 +1,3 @@
-export const prerender = true;
-
 import { SPORTS } from '#lib/data/catalog';
 import { fixtureLeague, resolveTeam } from '#lib/data/registry';
 import { getPrediction } from '#lib/engine/predictions';

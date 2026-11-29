@@ -1,5 +1,3 @@
-export const prerender = true;
-
 import { building } from '$app/environment';
 import { BOOKMAKERS, LEAGUE_MAP, TEAM_MAP } from '#lib/data/catalog';
 import { awayTeam, fixtureLeague, homeTeam, resolveTeam } from '#lib/data/registry';
