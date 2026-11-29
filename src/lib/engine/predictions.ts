@@ -630,6 +630,15 @@ function buildComponents(fixture: Fixture, core: CoreModel): ModelComponent[] {
 
 /* ── Insights & recommendation ───────────────────────────────────────────── */
 
+/** Provider fixtures may arrive without a recent-form series; keep insight copy safe. */
+function formRun(form: unknown): string {
+  return Array.isArray(form) ? form.join('') : 'no form series';
+}
+
+function formWins(form: unknown): number {
+  return Array.isArray(form) ? form.filter((f) => f === 'W').length : 0;
+}
+
 function buildInsights(fixture: Fixture, core: CoreModel, markets: Market[], confidence: number): Insight[] {
   const home = homeTeam(fixture);
   const away = awayTeam(fixture);
@@ -663,7 +672,7 @@ function buildInsights(fixture: Fixture, core: CoreModel, markets: Market[], con
   insights.push({
     kind: 'form',
     title: 'Recent form and venue',
-    body: `${home.name} arrive with ${home.form.join('')} (${home.form.filter((f) => f === 'W').length} wins in five) and ${home.xgFor.toFixed(2)} xG per match. ${away.name} show ${away.form.join('')} and ${away.xgAgainst.toFixed(2)} xGA. ${fixture.venue} has produced ${(core.over25 * 100).toFixed(0)}% over 2.5 goals in this model.`,
+    body: `${home.name} arrive with ${formRun(home.form)} (${formWins(home.form)} wins in five) and ${home.xgFor.toFixed(2)} xG per match. ${away.name} show ${formRun(away.form)} and ${away.xgAgainst.toFixed(2)} xGA. ${fixture.venue} has produced ${(core.over25 * 100).toFixed(0)}% over 2.5 goals in this model.`,
     impact: 'neutral',
     confidence: 70
   });

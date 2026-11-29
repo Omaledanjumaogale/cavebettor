@@ -34,7 +34,7 @@
         {
           id: 'seed-2',
           title: 'Naira-first, never a sportsbook',
-          body: 'CaveBettor publishes probabilities and paper-settled selections. No deposits, no wallet, no bet placement. The commercial product is research software at ₦5,000 per month.',
+          body: 'CaveBettor publishes probabilities and paper-settled selections. No deposits, no wallet, no bet placement. The commercial product is research software at ₦1,000 per week or ₦3,000 per month, debited from the E-WIN central wallet.',
           createdAt: new Date(Date.now() - 9 * 864e5).toISOString(),
           tag: 'Product'
         },

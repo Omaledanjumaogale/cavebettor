@@ -133,7 +133,7 @@
   {#if tab === 'overview'}
     <div class="grid gap-4 xl:grid-cols-3">
       <div class="panel p-4 xl:col-span-2">
-        <SectionHeader title="Monthly recurring revenue" description="₦5,000 per seat · NGN billing" eyebrow="Revenue" />
+        <SectionHeader title="Monthly recurring revenue" description="₦1,000/week or ₦3,000/month per account · NGN billing via the E-WIN central wallet" eyebrow="Revenue" />
         <LineChart series={[{ name: 'MRR (₦)', values: data.revenue.map((r: any) => r.mrr), colour: '#c9ff4d', area: true }]} labels={data.revenue.map((r: any) => r.month)} height={220} yFormat={(v) => fmtNgn(v, { compact: true })} />
       </div>
       <div class="panel p-4">

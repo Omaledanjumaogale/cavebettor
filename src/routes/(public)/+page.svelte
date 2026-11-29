@@ -303,11 +303,12 @@
     <div class="relative max-w-2xl">
       <span class="chip chip-lime"><Wallet size={10} /> Simple, Naira-first pricing</span>
       <h2 class="display mt-4 text-[24px] font-bold leading-tight tracking-tight text-white sm:text-[30px]">
-        ₦{plan.priceNgn.toLocaleString('en-NG')} a month for the whole workspace
+        ₦{plan.priceNgn.toLocaleString('en-NG')} a month for the whole workspace — or ₦1,000 a week
       </h2>
       <p class="mt-2.5 text-[12.5px] leading-relaxed text-fog">
-        Every model, every market, every league and the full paper ledger. No per-market fees, no wallet, no deposits —
-        CaveBettor is research tooling, not a bookmaker.
+        Every model, every market, every league and the full paper ledger. Charges are debited from the wallet in your
+        E-WIN central account; no card details here, no deposits, no bet placement — CaveBettor is research tooling, not
+        a bookmaker.
       </p>
       <div class="mt-6 flex flex-wrap gap-3">
         <a href="/auth/register" class="btn btn-primary !py-2.5 text-[11.5px] font-semibold">Create your workspace</a>

@@ -91,7 +91,7 @@ export const load: PageServerLoad = async ({ locals }) => {
       { actor: 'scheduler', action: 'Nightly retraining completed', detail: '5 models · 128,400 rows', time: new Date(Date.now() - 8.4 * 3600e3).toISOString() },
       { actor: 'amara@cavebettor.ng', action: 'Updated staking preference', detail: 'Half Kelly → Quarter Kelly', time: new Date(Date.now() - 22 * 3600e3).toISOString() },
       { actor: 'system', action: 'Rollback guard triggered', detail: 'Sequence model drift 4.4% — held in shadow mode', time: new Date(Date.now() - 2.1 * 864e5).toISOString() },
-      { actor: 'paystack', action: 'Subscription payment received', detail: '₦5,000 · Lagos Value Desk', time: new Date(Date.now() - 2.6 * 864e5).toISOString() }
+      { actor: 'ewin-wallet', action: 'Subscription payment received', detail: '₦3,000 · Lagos Value Desk', time: new Date(Date.now() - 2.6 * 864e5).toISOString() }
     ],
     sources: DATA_SOURCES.map((s) => ({ id: s.id, name: s.name, status: s.status, coverage: s.coverage, reliability: s.reliability })),
     jobs: getScrapeJobs().slice(0, 8),

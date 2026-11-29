@@ -16,8 +16,21 @@
  *   CAVEBETTOR_R2_BUCKET   default cavebettor-data
  *   CAVEBETTOR_CACHE_DIR   default .build-cache
  */
-import { mkdirSync, writeFileSync, rmSync, existsSync, statSync, readdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync, rmSync, existsSync, statSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+
+// This script runs before Vite, so it does not see .env.local automatically.
+// Load it (without overriding real environment variables) for local builds.
+try {
+  if (existsSync('.env.local')) {
+    for (const line of readFileSync('.env.local', 'utf8').split(/\r?\n/)) {
+      const match = line.match(/^([A-Z0-9_]+)=(.*)$/);
+      if (match && !process.env[match[1]]) process.env[match[1]] = match[2].replace(/^['"]|['"]$/g, '');
+    }
+  }
+} catch {
+  /* env file unreadable — real env vars or CI secrets still apply */
+}
 
 const ACCOUNT = process.env.CLOUDFLARE_ACCOUNT_ID || '';
 const TOKEN = process.env.CLOUDFLARE_API_TOKEN || process.env.CF_TOKEN || '';

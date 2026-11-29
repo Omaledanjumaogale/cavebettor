@@ -112,7 +112,7 @@
       <a href="/auth/ewin" class="btn w-full justify-center !py-3 text-[12px] font-semibold border-violet/30 bg-violet/10 text-violet"><Network size={15} /> Use my E-WIN account</a>
     </div>
 
-    <p class="mt-5 text-[10.5px] leading-relaxed text-fog-dim">Creating an account starts the Starter plan. Pro is ₦5,000/month and can be activated from the subscription page. Research software for adults 18+.</p>
+    <p class="mt-5 text-[10.5px] leading-relaxed text-fog-dim">Creating an account starts the Starter plan. Pro is ₦1,000/week or ₦3,000/month, debited from the E-WIN central wallet and activated from the subscription page. One account opens on up to two devices at once. Research software for adults 18+.</p>
     <div class="mt-5 flex items-center justify-between border-t border-white/[0.06] pt-4 text-[10.5px] text-fog-dim">
       <a href="/auth/login" class="flex items-center gap-1 hover:text-white">Already a member <ArrowRight size={11} /></a>
       <a href="/auth/admin" class="flex items-center gap-1 hover:text-rose"><ShieldCheck size={11} /> Super admin</a>

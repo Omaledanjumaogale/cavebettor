@@ -49,7 +49,9 @@ run_worker_first = [
 ]
 
 [vars]
-CAVEBETTOR_MONTHLY_NGN = "5000"
+CAVEBETTOR_WEEKLY_NGN = "1000"
+CAVEBETTOR_MONTHLY_NGN = "3000"
+CAVEBETTOR_MAX_DEVICES = "2"
 PUBLIC_CONVEX_URL = "https://expert-goose-697.eu-west-1.convex.cloud"
 PUBLIC_CONVEX_SITE_URL = "https://expert-goose-697.eu-west-1.convex.site"
 PUBLIC_SITE_URL = "https://cavebettor.ewinproject.org"

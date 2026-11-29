@@ -114,7 +114,7 @@
       </p>
 
       <div class="mt-6 flex items-center justify-between border-t border-white/[0.06] pt-4 text-[10.5px] text-fog-dim">
-        <a href="/pricing" class="hover:text-white">Plans from ₦5,000/month</a>
+        <a href="/pricing" class="hover:text-white">Plans from ₦1,000/week</a>
         <a href="/auth/admin" class="flex items-center gap-1 hover:text-rose"><ShieldCheck size={11} /> Super admin</a>
       </div>
     </div>

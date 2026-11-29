@@ -260,5 +260,5 @@ export const ARCHITECTURE_LAYERS = [
   { name: 'Intelligence', detail: 'Deterministic ensemble: Dixon–Coles bivariate Poisson, dynamic Elo, gradient boosting proxy, market prior, sequence shadow model, calibration and Kelly staking.' },
   { name: 'Data', detail: 'Convex reactive database (schema, queries, mutations, actions) with a local deterministic engine fallback so the product renders without credentials.' },
   { name: 'Automation', detail: 'Scheduled collection, normalisation gates, nightly walk-forward retraining, hourly calibration audit and drift rollback.' },
-  { name: 'Commercial', detail: '₦5,000/month subscription, Paystack-ready checkout contract, role-based workspaces, API quotas and audit logs.' }
+  { name: 'Commercial', detail: '₦1,000/week or ₦3,000/month subscription debited from the E-WIN central wallet, Paystack fallback checkout, two-device account policy, role-based workspaces, API quotas and audit logs.' }
 ];

@@ -389,11 +389,15 @@ export interface SubscriptionPlan {
   id: string;
   name: string;
   priceNgn: number;
-  interval: 'month' | 'forever';
+  interval: 'week' | 'month' | 'forever';
   tagline: string;
   features: string[];
   limits: { watchlists: number; apiCalls: number; seats: number; llmReports: number };
   featured?: boolean;
+  /** Present on the monthly plan: what four weekly payments would have cost. */
+  insteadOfNgn?: number;
+  /** What the subscriber saves against that alternative. */
+  savesNgn?: number;
 }
 
 export interface AnalyticsSummary {

@@ -322,10 +322,30 @@ export const SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     featured: false
   },
   {
+    id: 'pro-weekly',
+    name: 'Pro · Weekly',
+    priceNgn: 1000,
+    interval: 'week',
+    tagline: 'The full desk, one week at a time.',
+    features: [
+      'Everything in CaveBettor Pro for 7 days',
+      'All sports, leagues and 84 markets',
+      'Full value-edge engine and Kelly staking',
+      'Live in-play probabilities and odds movement',
+      'LLM match analyst and daily briefings',
+      'Billed from the E-WIN central wallet — no card details here',
+      'Use on up to 2 of your own devices at once'
+    ],
+    limits: { watchlists: 999, apiCalls: 100000, seats: 1, llmReports: 5000 },
+    featured: false
+  },
+  {
     id: 'pro',
     name: 'CaveBettor Pro',
-    priceNgn: 5000,
+    priceNgn: 3000,
     interval: 'month',
+    insteadOfNgn: 4000,
+    savesNgn: 1000,
     tagline: 'Everything. Every market. Every sport.',
     features: [
       'All 20 leagues, 5 sports and 84 markets',
@@ -342,7 +362,7 @@ export const SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
       'Role-based access and audit trail',
       'API access — 100,000 calls / month'
     ],
-    limits: { watchlists: 999, apiCalls: 100000, seats: 5, llmReports: 5000 },
+    limits: { watchlists: 999, apiCalls: 100000, seats: 1, llmReports: 5000 },
     featured: true
   },
   {

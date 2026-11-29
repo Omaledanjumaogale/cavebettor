@@ -17,6 +17,83 @@
   let loading = $state(false);
   let billingMessage = $state('');
 
+  interface WalletStatus {
+    walletConfigured: boolean;
+    subscription: { planId: string; planName: string; interval: 'week' | 'month'; priceNgn: number; status: string; startedAt: number; expiresAt: number; receipt: string | null } | null;
+    devices: { active: number; max: number; devices: { id: string; agent: string; lastSeen: number }[] };
+    balance: { availableNgn: number; currency: string } | null;
+    balanceError: string | null;
+  }
+  let wallet = $state<WalletStatus | null>(null);
+  let guidance = $state<string[]>([]);
+
+  const weeklyPlan = $derived(SUBSCRIPTION_PLANS.find((p) => p.interval === 'week') ?? SUBSCRIPTION_PLANS[1]);
+  const monthlyPlan = $derived(SUBSCRIPTION_PLANS[1]);
+
+  async function refreshWallet() {
+    try {
+      const res = await fetch('/api/billing/wallet');
+      wallet = await res.json();
+      if (wallet?.subscription) guidance = [];
+    } catch {
+      wallet = null;
+    }
+  }
+
+  async function walletCheckout(interval: 'week' | 'month') {
+    loading = true;
+    billingMessage = '';
+    try {
+      const res = await fetch('/api/billing/wallet', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ interval })
+      });
+      const body = await res.json();
+      billingMessage = body.message ?? (res.ok ? 'Plan activated.' : 'Checkout failed.');
+      guidance = body.guidance ?? [];
+      await refreshWallet();
+    } catch {
+      billingMessage = 'Could not reach the E-WIN wallet endpoint.';
+    } finally {
+      loading = false;
+    }
+  }
+
+  async function cancelPlan() {
+    loading = true;
+    billingMessage = '';
+    try {
+      const res = await fetch('/api/billing/wallet', { method: 'DELETE' });
+      const body = await res.json();
+      billingMessage = body.message ?? 'Cancellation processed.';
+      await refreshWallet();
+    } catch {
+      billingMessage = 'Could not reach the billing endpoint.';
+    } finally {
+      loading = false;
+    }
+  }
+
+  async function payWithCard(interval: 'week' | 'month') {
+    loading = true;
+    billingMessage = '';
+    try {
+      const res = await fetch('/api/billing/checkout', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email: profile.email, interval })
+      });
+      const body = await res.json();
+      billingMessage = body.message ?? (res.ok ? 'Checkout ready.' : 'Checkout unavailable.');
+      if (body.authorizationUrl) window.location.href = body.authorizationUrl;
+    } catch {
+      billingMessage = 'Could not reach the billing endpoint.';
+    } finally {
+      loading = false;
+    }
+  }
+
   const keyRows = $derived([
     { id: 'apiFootball', label: 'API-Football', env: 'API_FOOTBALL_KEY', configured: data.keys.apiFootball, hint: 'Fixtures, lineups, injuries and odds' },
     { id: 'oddsApi', label: 'The Odds API', env: 'THE_ODDS_API_KEY', configured: data.keys.oddsApi, hint: 'Bookmaker prices and movement' },
@@ -37,6 +114,7 @@
     } catch {
       /* ignore */
     }
+    refreshWallet();
   });
 
   function flash(label: string) {
@@ -63,24 +141,7 @@
     }
   }
 
-  async function checkout() {
-    loading = true;
-    billingMessage = '';
-    try {
-      const res = await fetch('/api/billing/checkout', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email: profile.email, plan: 'pro' })
-      });
-      const body = await res.json();
-      billingMessage = body.message ?? (res.ok ? 'Checkout ready.' : 'Checkout unavailable.');
-      if (body.authorizationUrl) window.location.href = body.authorizationUrl;
-    } catch {
-      billingMessage = 'Could not reach the billing endpoint.';
-    } finally {
-      loading = false;
-    }
-  }
+
 
   const plan = $derived(SUBSCRIPTION_PLANS[1]);
 </script>
@@ -135,6 +196,25 @@
         </div>
 
         <div class="panel p-4">
+          <SectionHeader title="Devices" description="Your account opens on up to two of your own devices at once" eyebrow="Security" />
+          <div class="space-y-1.5">
+            {#if wallet && wallet.devices.active > 0}
+              {#each wallet.devices.devices as device}
+                <div class="flex items-center justify-between rounded-lg border border-white/[0.05] bg-black/15 px-2.5 py-2 text-[10.5px]">
+                  <span class="min-w-0 truncate text-fog">{device.agent}</span>
+                  <span class="shrink-0 text-fog-dim">seen {formatDate(new Date(device.lastSeen).toISOString())}</span>
+                </div>
+              {:else}
+                <p class="text-[10px] text-fog-dim">Loading devices…</p>
+              {/each}
+              <p class="text-[9.5px] text-fog-dim">{wallet.devices.active} of {wallet.devices.max} devices in use · devices that stay away for 7 days free up automatically.</p>
+            {:else}
+              <p class="text-[10px] text-fog-dim">Devices appear here as this browser and a second one open the account.</p>
+            {/if}
+          </div>
+        </div>
+
+        <div class="panel p-4">
           <SectionHeader title="Workspace members" description="Role-based access for your desk" eyebrow="Team" />
           <div class="space-y-1.5">
             {#each [
@@ -149,7 +229,7 @@
               </div>
             {/each}
           </div>
-          <p class="mt-2 text-[9.5px] text-fog-dim">The Pro plan includes up to 5 seats at ₦5,000 per seat per month.</p>
+          <p class="mt-2 text-[9.5px] text-fog-dim">Each analyst works from their own E-WIN account — one subscription, two devices each.</p>
         </div>
       {:else if tab === 'billing'}
         <div class="panel relative overflow-hidden p-4">
@@ -157,48 +237,92 @@
           <div class="relative flex flex-wrap items-start justify-between gap-3">
             <div>
               <div class="text-[9.5px] font-semibold uppercase tracking-[0.16em] text-lime">Current plan</div>
-              <h2 class="display mt-1 text-[22px] font-bold text-white">{plan.name}</h2>
-              <p class="text-[11.5px] text-fog">{plan.tagline}</p>
-              <div class="mt-2 flex items-baseline gap-1.5"><span class="display num text-[28px] font-bold text-white">₦5,000</span><span class="text-[11px] text-fog">/ month</span></div>
-              <div class="mt-1 text-[10px] text-fog-dim">Renews {formatDate(DEMO_USER.renewsAt)} · billed in Nigerian Naira</div>
+              <h2 class="display mt-1 text-[22px] font-bold text-white">{wallet?.subscription?.planName ?? monthlyPlan.name}</h2>
+              <p class="text-[11.5px] text-fog">{monthlyPlan.tagline}</p>
+              {#if wallet?.subscription}
+                <div class="mt-2 flex items-baseline gap-1.5">
+                  <span class="display num text-[28px] font-bold text-white">₦{wallet.subscription.priceNgn.toLocaleString()}</span>
+                  <span class="text-[11px] text-fog">/ {wallet.subscription.interval === 'week' ? 'week' : 'month'}</span>
+                </div>
+                <div class="mt-1 text-[10px] text-fog-dim">{wallet.subscription.status === 'active' ? 'Active until' : 'Ended'} {formatDate(new Date(wallet.subscription.expiresAt).toISOString())} · debited from the E-WIN central wallet</div>
+              {:else}
+                <div class="mt-2 text-[11.5px] text-fog">No active subscription yet — pick a plan below.</div>
+              {/if}
             </div>
             <div class="text-right">
-              <span class="chip chip-mint">Active</span>
-              <div class="mt-2 text-[10px] text-fog-dim">Seats 1 of 5</div>
+              {#if wallet?.subscription?.status === 'active'}<span class="chip chip-mint">Active</span>{:else if wallet?.subscription}<span class="chip !text-[8.5px]">Expired</span>{:else}<span class="chip !text-[8.5px]">Not subscribed</span>{/if}
+              <div class="mt-2 text-[10px] text-fog-dim">
+                {#if wallet?.balance}<span class="num text-lime">₦{wallet.balance.availableNgn.toLocaleString()}</span> in E-WIN wallet{:else if wallet?.walletConfigured}wallet balance unavailable{:else}E-WIN wallet connecting…{/if}
+              </div>
+              {#if wallet?.balanceError}<div class="mt-1 max-w-[220px] text-[9px] text-amber">{wallet.balanceError}</div>{/if}
             </div>
           </div>
-          <div class="mt-4 flex flex-wrap gap-2">
-            <button onclick={checkout} class="btn btn-primary !py-2 text-[11px]" disabled={loading}>{loading ? 'Opening checkout…' : 'Manage payment method'}</button>
-            <a href="/pricing" class="btn btn-ghost !py-2 text-[11px]">Compare plans</a>
+
+          <div class="mt-4 grid gap-2 sm:grid-cols-2">
+            <div class="rounded-xl border border-white/[0.08] bg-white/[0.03] p-3">
+              <div class="flex items-baseline justify-between">
+                <span class="text-[11px] font-semibold text-white">Pro · Weekly</span>
+                <span class="num text-[16px] font-bold text-lime">₦1,000</span>
+              </div>
+              <p class="mt-0.5 text-[9.5px] text-fog-dim">7 days · full desk access · up to 2 devices</p>
+              <button onclick={() => walletCheckout('week')} class="btn btn-ghost mt-2 w-full justify-center !py-2 text-[10.5px]" disabled={loading}>Pay from E-WIN wallet</button>
+            </div>
+            <div class="rounded-xl border border-lime/25 bg-lime/[0.05] p-3">
+              <div class="flex items-baseline justify-between">
+                <span class="text-[11px] font-semibold text-white">Pro · Monthly <span class="chip chip-lime !px-1 !py-0 !text-[7.5px]">Save ₦1,000</span></span>
+                <span class="num text-[16px] font-bold text-lime">₦3,000</span>
+              </div>
+              <p class="mt-0.5 text-[9.5px] text-fog-dim">30 days · full desk access · instead of ₦4,000 across four weekly payments</p>
+              <button onclick={() => walletCheckout('month')} class="btn btn-primary mt-2 w-full justify-center !py-2 text-[10.5px]" disabled={loading}>Pay from E-WIN wallet</button>
+            </div>
+          </div>
+          <div class="mt-2 flex flex-wrap items-center gap-2">
+            {#if wallet?.subscription?.status === 'active'}
+              <button onclick={cancelPlan} class="btn btn-ghost !py-2 text-[10.5px]" disabled={loading}>Cancel at period end</button>
+            {/if}
+            <button onclick={() => payWithCard('month')} class="text-[9.5px] text-fog-dim hover:text-white">Prefer card? Paystack checkout (₦3,000/month)</button>
+            <a href="/pricing" class="text-[9.5px] text-fog-dim hover:text-white">Compare plans</a>
           </div>
           {#if billingMessage}<div class="mt-3 rounded-lg border border-amber/20 bg-amber/[0.06] px-3 py-2 text-[10.5px] text-amber">{billingMessage}</div>{/if}
+          {#if guidance.length}
+            <div class="mt-2 rounded-lg border border-white/[0.08] bg-white/[0.02] px-3 py-2">
+              <p class="text-[9.5px] font-semibold text-white">To fix this, in order:</p>
+              <ol class="mt-1 list-decimal space-y-0.5 pl-4 text-[9.5px] text-fog">
+                {#each guidance as step}<li>{step}</li>{/each}
+              </ol>
+            </div>
+          {/if}
+          <p class="mt-3 text-[9.5px] text-fog-dim">Every charge is debited from the wallet in the E-WIN central app at ewinproject.org — no card details are stored here. Cancellation keeps access until the paid period ends.</p>
         </div>
 
         <div class="panel p-4">
           <SectionHeader title="What your subscription unlocks" description="Every feature in the workspace" eyebrow="Included" />
           <div class="grid gap-2 sm:grid-cols-2">
-            {#each plan.features as feature}
+            {#each monthlyPlan.features as feature}
               <div class="flex items-start gap-2 text-[10.5px] text-fog"><Check size={11} class="mt-0.5 shrink-0 text-mint" /> {feature}</div>
             {/each}
           </div>
           <div class="mt-3 grid grid-cols-2 gap-2 border-t border-white/[0.06] pt-3 text-[10px] sm:grid-cols-4">
-            {#each Object.entries(plan.limits) as [key, value]}
+            {#each Object.entries(monthlyPlan.limits) as [key, value]}
               <div class="rounded-lg bg-white/[0.03] p-2"><div class="text-fog-dim">{key}</div><div class="num mt-0.5 font-semibold text-white">{typeof value === 'number' ? value.toLocaleString() : value}</div></div>
             {/each}
           </div>
         </div>
 
         <div class="panel p-4">
-          <SectionHeader title="Billing history" description="Invoices in NGN" eyebrow="Invoices" />
-          <div class="space-y-1.5">
-            {#each [0, 1, 2, 3].map((i) => ({ date: new Date(Date.now() - i * 30 * 864e5).toISOString(), amount: 5000, status: 'Paid' })) as invoice}
+          <SectionHeader title="Billing history" description="Receipts from the E-WIN central wallet" eyebrow="Receipts" />
+          {#if wallet?.subscription}
+            <div class="space-y-1.5">
               <div class="flex items-center justify-between rounded-lg border border-white/[0.05] bg-black/15 px-3 py-2 text-[10.5px]">
-                <span class="text-fog">{formatDate(invoice.date)}</span>
-                <span class="num font-semibold text-white">{fmtNgn(invoice.amount)}</span>
-                <span class="chip chip-mint !px-1.5 !py-0 !text-[8px]">{invoice.status}</span>
+                <span class="text-fog">{formatDate(new Date(wallet.subscription.startedAt).toISOString())}</span>
+                <span class="num font-semibold text-white">₦{wallet.subscription.priceNgn.toLocaleString()}</span>
+                <span class="chip chip-mint !px-1.5 !py-0 !text-[8px]">Paid · E-WIN wallet</span>
               </div>
-            {/each}
-          </div>
+              {#if wallet.subscription.receipt}<div class="text-[9px] text-fog-dim">Receipt {wallet.subscription.receipt}</div>{/if}
+            </div>
+          {:else}
+            <p class="text-[10px] text-fog-dim">Receipts appear here after your first wallet payment.</p>
+          {/if}
         </div>
       {:else if tab === 'connections'}
         <div class="panel p-4">

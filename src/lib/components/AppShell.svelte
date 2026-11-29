@@ -418,7 +418,7 @@
     <footer class="mx-auto hidden w-full max-w-[1560px] items-center justify-between gap-4 border-t border-white/[0.05] px-6 py-5 text-[10px] text-fog-dim lg:flex">
       <span>© 2026 CaveBettor. Intelligence, not a sportsbook. 18+ only. Gamble responsibly.</span>
       <div class="flex items-center gap-4">
-        <a href="/pricing" class="hover:text-white">₦5,000/month</a>
+        <a href="/pricing" class="hover:text-white">₦1,000/week · ₦3,000/month</a>
         <a href="/workspace" class="hover:text-white">Methodology</a>
         <span class="flex items-center gap-1 text-fog"><CircleHelp size={11} /> Support</span>
       </div>
