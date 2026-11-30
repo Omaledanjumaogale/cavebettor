@@ -194,7 +194,11 @@ export const handle: Handle = async ({ event, resolve }) => {
     const userHash = event.locals.user
       ? createHash("sha256").update(event.locals.user.email.toLowerCase()).digest("hex").slice(0, 12)
       : "anon";
-    const cacheKey = new Request(`${event.url.origin}${event.url.pathname}${event.url.search}|${userHash}`);
+    // Sanitised key: the Cache API wants a well-formed URL; non-URL-safe
+    // characters (like a bare "|" separator) can make put() fail silently.
+    const cacheKey = new Request(
+      `${event.url.origin}${event.url.pathname}${event.url.search}~${userHash}`.replace(/[^a-zA-Z0-9._~/=-]/g, '_'),
+    );
     try {
       const edgeCache = (globalThis as unknown as { caches?: { default: { match: (r: Request) => Promise<Response | undefined> } } }).caches?.default;
       if (edgeCache) {

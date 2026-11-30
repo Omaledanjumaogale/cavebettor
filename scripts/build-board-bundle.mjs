@@ -111,8 +111,10 @@ const envelope = (value) => JSON.stringify({ value, storedAt: Date.now(), expire
 const localDir = '.build-cache/cavebettor/boards';
 mkdirSync(localDir, { recursive: true });
 
+// Keys are WITHOUT extension: readCache derives its R2 path as
+// `cavebettor/<key>.json`, so uploading must not append another .json.
 async function put(key, body) {
-  writeFileSync(`${localDir}/${key.replace('boards/', '')}`, body);
+  writeFileSync(`${localDir}/${key.replace('boards/', 'boards-')}`, body);
   if (!ACCOUNT || !TOKEN) return;
   const res = await fetch(`${API}/${encodeURIComponent(`cavebettor/${key}.json`)}`, {
     method: 'PUT',
@@ -122,8 +124,8 @@ async function put(key, body) {
   if (!res.ok) throw new Error(`PUT ${key} failed: ${res.status} ${await res.text()}`);
 }
 
-await put('boards/manifest.json', envelope(manifest));
+await put('boards/manifest', envelope(manifest));
 for (let i = 0; i < chunks.length; i += 1) {
-  await put(`boards/chunk-${String(i).padStart(3, '0')}.json`, envelope(chunks[i]));
+  await put(`boards/chunk-${String(i).padStart(3, '0')}`, envelope(chunks[i]));
 }
 log(`done: ${chunks.length} chunks, ${rows.length} predictions, days: ${manifest.days.length}`);
