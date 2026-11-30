@@ -3,6 +3,7 @@ import { SPORT_DASHBOARDS, SPORT_DASHBOARD_MAP } from '#lib/data/sportDashboards
 import { awayTeam, fixtureLeague, homeTeam } from '#lib/data/registry';
 import { getFixtures } from '#lib/engine/fixtures';
 import { getPredictionSummary } from '#lib/engine/predictions';
+import { readBoardPredictions } from '#lib/server/board';
 import { round } from '#lib/engine/core';
 import { mergedFixtures } from '#lib/server/feed';
 import { nextUp, sortBySchedule, sortRowsBySchedule } from '#lib/schedule';
@@ -22,7 +23,11 @@ export const load: PageServerLoad = async ({ params }) => {
   // The desk reads as a timetable: the next kick-off first, later ones below.
   const source = sortBySchedule(providerFixtures.length ? providerFixtures : engineFixtures);
 
-  const cardFor = (fixture: (typeof source)[number]) => getPredictionSummary(fixture);
+  // Precomputed predictions from the CI bundle (one or two chunk reads);
+  // on-demand compute remains the fallback for fixtures outside the bundle.
+  const precomputed = await readBoardPredictions(source.map((f) => f.id));
+
+  const cardFor = (fixture: (typeof source)[number]) => precomputed.get(fixture.id) ?? getPredictionSummary(fixture);
 
   const rows = source.map((fixture) => {
     const card = cardFor(fixture);
