@@ -47,7 +47,7 @@ export function boardScan(fixtures: Fixture[], upcomingCap = 40): Fixture[] {
 /** All value selections currently on the near board, ranked. */
 export function getTopValueBets(limit = 12, fixtures = getFixtures()): (ValueBet & { fixture: Fixture; league: string })[] {
   const out: (ValueBet & { fixture: Fixture; league: string })[] = [];
-  for (const f of boardScan(fixtures)) {
+  for (const f of boardScan(fixtures, 24)) {
     if (f.status === 'finished') continue;
     const p = getPrediction(f);
     const league = LEAGUES.find((l) => l.id === f.leagueId)?.name ?? f.leagueId;
@@ -336,7 +336,7 @@ function buildDashboard() {
   const metrics = getMetrics();
   const valueBets = getTopValueBets(8, fixtures);
   const curve = getBankroll();
-  const predictions = boardScan(fixtures, 40).map((f) => ({ fixture: f, prediction: getPrediction(f) }));
+  const predictions = boardScan(fixtures, 24).map((f) => ({ fixture: f, prediction: getPrediction(f) }));
 
   const avgConfidence = predictions.length
     ? predictions.reduce((a, p) => a + p.prediction.confidence, 0) / predictions.length
@@ -406,7 +406,7 @@ function buildDailyBrief() {
   const live = fixtures.filter((f) => f.status === 'live' || f.status === 'halftime');
   const value = getTopValueBets(5, fixtures);
   const upcoming = fixtures.filter((f) => f.status === 'scheduled').slice(0, 5);
-  const nearBoard = boardScan(fixtures, 40);
+  const nearBoard = boardScan(fixtures, 24);
   const avgConfidence = Math.round(
     nearBoard.reduce((a, f) => a + getPrediction(f).confidence, 0) / Math.max(1, nearBoard.length)
   );
@@ -485,7 +485,12 @@ export function searchWorkspace(query: string) {
 }
 
 export function getOddsMovers() {
-  const fixtures = getFixtures().filter((f) => f.status === 'scheduled' || f.status === 'live');
+  return memoized('movers', () => buildOddsMovers());
+}
+
+function buildOddsMovers() {
+  // Bounded scan: movers only need the next few kick-offs, not the universe.
+  const fixtures = boardScan(getFixtures(), 24).filter((f) => f.status === 'scheduled' || f.status === 'live');
   return fixtures
     .map((f) => {
       const p = getPrediction(f);
