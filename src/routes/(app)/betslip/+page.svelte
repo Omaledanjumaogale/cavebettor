@@ -11,6 +11,18 @@
 
   type Selection = (typeof data.selections)[number];
 
+  // Board responses are user-free (edge-cached), so the printed slip hydrates
+  // the analyst identity from /api/me after mount.
+  let me = $state<{ id?: string; name?: string } | null>(null);
+  $effect(() => {
+    fetch('/api/me')
+      .then((r) => r.json())
+      .then((body) => {
+        if (body?.signedIn) me = body.viewer;
+      })
+      .catch(() => {});
+  });
+
   let query = $state('');
   let sportFilter = $state('all');
   let minProbability = $state(45);
@@ -142,8 +154,8 @@
     doc.setFillColor(247, 249, 245);
     doc.rect(left, y - 12, 499, 44, 'F');
     doc.setFontSize(9);
-    doc.text(`User ID: ${data.user?.id ?? 'guest'}`, left + 10, y + 2);
-    doc.text(`User: ${data.user?.name ?? 'Guest analyst'}`, left + 10, y + 16);
+    doc.text(`User ID: ${me?.id ?? 'guest'}`, left + 10, y + 2);
+    doc.text(`User: ${me?.name ?? 'Guest analyst'}`, left + 10, y + 16);
     doc.text(`Legs: ${betslip.legs.length}`, left + 300, y + 2);
     doc.text(`Model probability: ${(probability * 100).toFixed(1)}%`, left + 300, y + 16);
 

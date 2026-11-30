@@ -1,5 +1,3 @@
-export const prerender = true;
-
 import { SPORT_DASHBOARDS } from '#lib/data/sportDashboards';
 import { mergedFixtures } from '#lib/server/feed';
 import { getFixtures } from '#lib/engine/fixtures';

@@ -40,15 +40,40 @@
   // Admin-only desks live in the console, not in the public menu.
   let adminView = $state(false);
 
-  const viewerRole = $derived(String(user?.role ?? DEMO_USER.role));
+  // Board responses are shared in the edge cache and must stay user-free, so
+  // the shell hydrates the viewer (name, plan, admin flag) from /api/me.
+  interface MeViewer {
+    signedIn: boolean;
+    id?: string;
+    name?: string;
+    email?: string;
+    avatar?: string;
+    role?: string;
+    provider?: string;
+    workspace?: string;
+    planName?: string;
+    planPriceNgn?: number;
+    planInterval?: string;
+    isSuperAdmin?: boolean;
+  }
+  let me = $state<MeViewer | null>(null);
+
+  const viewerRole = $derived(String(me?.role ?? user?.role ?? DEMO_USER.role));
   // The console belongs to the super admin alone — no delegated admin roles.
   const canAdmin = $derived(viewerRole === 'super_admin');
 
-  onMount(() => {
+  onMount(async () => {
     try {
       adminView = localStorage.getItem('cb_view') === 'admin';
     } catch {
       adminView = false;
+    }
+    try {
+      const res = await fetch('/api/me');
+      const body = await res.json();
+      if (body?.signedIn) me = body.viewer;
+    } catch {
+      /* the shell stays in guest presentation until /api/me answers */
     }
   });
 
@@ -166,8 +191,24 @@
   const currentLabel = $derived(
     nav.flatMap((g) => g.items).find((i) => active(i.href))?.label ?? 'Overview'
   );
-  const viewer = $derived(user ?? DEMO_USER);
-  const plan = $derived(viewer.plan);
+  const viewer = $derived.by(() => {
+    const base = me ?? user ?? DEMO_USER;
+    return {
+      ...base,
+      workspace: (base as { workspace?: string }).workspace ?? DEMO_USER.workspace
+    };
+  });
+  const plan = $derived.by(() => {
+    if (me) {
+      return {
+        id: me.planName === 'Owner Access' ? 'owner' : 'pro',
+        name: me.planName ?? 'CaveBettor Pro',
+        priceNgn: me.planPriceNgn ?? 3000,
+        interval: me.planInterval ?? 'month'
+      };
+    }
+    return DEMO_USER.plan;
+  });
 
   const mobileItems = $derived(
     adminView && canAdmin
@@ -254,7 +295,7 @@
         <span class="chip chip-lime !px-1.5 !py-0 !text-[9px]">Active</span>
       </div>
       <div class="mt-1.5 text-[12.5px] font-semibold text-white">{plan.name}</div>
-      <div class="num mt-0.5 text-[11px] text-fog">₦{plan.priceNgn.toLocaleString('en-NG')} / month · renews in 18 days</div>
+      <div class="num mt-0.5 text-[11px] text-fog">₦{plan.priceNgn.toLocaleString('en-NG')} / {plan.interval === 'week' ? 'week' : 'month'}</div>
       <a href="/pricing" class="mt-2.5 flex items-center gap-1 text-[10.5px] font-semibold text-lime hover:underline">Manage plan <ArrowUpRight size={11} /></a>
     </div>
 

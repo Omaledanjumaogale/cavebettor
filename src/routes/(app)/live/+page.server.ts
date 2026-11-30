@@ -1,5 +1,3 @@
-export const prerender = true;
-
 import { SPORTS } from '#lib/data/catalog';
 import { fixtureLeague, resolveTeam } from '#lib/data/registry';
 import { getPredictionSummary } from '#lib/engine/predictions';
@@ -31,7 +29,9 @@ export const load: PageServerLoad = async () => {
     // play reaches the live list, and results are capped to the retention
     // window so a purged match can never reappear here.
     const buckets = partitionFixtures(fixtures);
-    liveRows = buckets.live;
+    // Live desk stays inside the invocation CPU budget: price at most the
+    // 40 nearest kick-offs in play, newest results and next kick-offs.
+    liveRows = buckets.live.slice(0, 40);
     recentRows = buckets.finished.slice(0, 12);
     upcomingRows = buckets.upcoming.slice(0, 10);
   } else if (liveSnapshot?.live?.length || liveSnapshot?.upcoming?.length) {
@@ -42,7 +42,9 @@ export const load: PageServerLoad = async () => {
   } else {
     origin = 'engine';
     const buckets = partitionFixtures(fixtures);
-    liveRows = buckets.live;
+    // Live desk stays inside the invocation CPU budget: price at most the
+    // 40 nearest kick-offs in play, newest results and next kick-offs.
+    liveRows = buckets.live.slice(0, 40);
     recentRows = buckets.finished.slice(0, 12);
     upcomingRows = buckets.upcoming.slice(0, 10);
   }

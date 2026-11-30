@@ -235,6 +235,11 @@ export const handle: Handle = async ({ event, resolve }) => {
     response.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
     response.headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
     response.headers.set("X-Frame-Options", "SAMEORIGIN");
+    // The adapter transparently stores every cacheable response in
+    // caches.default keyed on the URL — across users. Board responses are
+    // shared through our own TTL cache instead, so anything the browser
+    // receives is explicitly non-cacheable to keep that path off.
+    response.headers.set("Cache-Control", "private, no-store");
 
     if (
       response.status === 200 &&
@@ -271,5 +276,6 @@ export const handle: Handle = async ({ event, resolve }) => {
     "camera=(), microphone=(), geolocation=()",
   );
   response.headers.set("X-Frame-Options", "SAMEORIGIN");
+  response.headers.set("Cache-Control", "private, no-store");
   return response;
 };

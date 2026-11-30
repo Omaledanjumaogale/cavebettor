@@ -1,5 +1,3 @@
-export const prerender = true;
-
 import { env as privateEnv } from '$env/dynamic/private';
 import type { PageServerLoad } from './$types';
 

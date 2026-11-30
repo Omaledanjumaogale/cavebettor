@@ -1,5 +1,3 @@
-export const prerender = true;
-
 import { getAnalytics, getDailyBrief, getDashboard, getOddsMovers } from '#lib/engine/analytics';
 import { summarisePrediction } from '#lib/engine/predictions';
 import { LEAGUES, MODELS, DATA_SOURCES, TEAM_MAP, LEAGUE_MAP } from '#lib/data/catalog';

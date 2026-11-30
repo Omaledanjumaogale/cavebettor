@@ -1,20 +1,18 @@
 import { wireCounts } from '#lib/server/feed';
 import { env as privateEnv } from '$env/dynamic/private';
 import { ECOSYSTEM, hubUrl } from '#lib/ecosystem';
-import { DEMO_USER, SUBSCRIPTION_PLANS } from '#lib/data/catalog';
 
-/** The super admin never pays: full platform and admin console, free forever. */
-const OWNER_PLAN = SUBSCRIPTION_PLANS.find((plan) => plan.id === 'owner') ?? SUBSCRIPTION_PLANS[1];
 import type { LayoutServerLoad } from './$types';
 
 /**
- * Shell counts.
+ * Shell counts — deliberately user-free.
  *
- * These come from the collected feed in the isolate memo, so the navigation
- * badge numbers are the real ones and no Convex query, R2 read or provider
- * call happens on a page view.
+ * Every interactive board is server-rendered and cached at the edge keyed on
+ * the URL, so the layout response must not carry account data (it would be
+ * served to the next visitor of the same URL). The viewer chip hydrates from
+ * /api/me on the client instead.
  */
-export const load: LayoutServerLoad = async ({ locals }) => {
+export const load: LayoutServerLoad = async () => {
   const counts = await wireCounts().catch(() => ({ fixtures: 0, live: 0, upcoming: 0, competitions: 0, sports: 0, updatedAt: null }));
 
   return {
@@ -26,20 +24,6 @@ export const load: LayoutServerLoad = async ({ locals }) => {
       sports: counts.sports,
       updatedAt: counts.updatedAt
     },
-    user: locals.user
-      ? {
-          ...DEMO_USER,
-          name: locals.user.name,
-          email: locals.user.email,
-          avatar: locals.user.avatar,
-          role: locals.user.role,
-          provider: locals.user.provider,
-          plan: locals.user.role === 'super_admin' ? OWNER_PLAN : SUBSCRIPTION_PLANS[1],
-          planStatus: 'active',
-          renewsAt: null,
-          isSuperAdmin: locals.user.role === 'super_admin'
-        }
-      : DEMO_USER,
     // The shell needs the hub link and the app id; both are public.
     ecosystem: {
       appId: ECOSYSTEM.id,
