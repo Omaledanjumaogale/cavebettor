@@ -1343,7 +1343,6 @@ export type PredictionSummary = Omit<
   Prediction,
   | 'markets'
   | 'scoreGrid'
-  | 'topScorelines'
   | 'components'
   | 'modelVersion'
   | 'ensembleVersion'
@@ -1357,7 +1356,6 @@ export function summarisePrediction(prediction: Prediction): PredictionSummary {
   const {
     markets,
     scoreGrid,
-    topScorelines,
     components,
     modelVersion,
     ensembleVersion,
