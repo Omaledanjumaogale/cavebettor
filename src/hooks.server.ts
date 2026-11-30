@@ -77,31 +77,6 @@ export const handle: Handle = async ({ event, resolve }) => {
   // client-side navigation.
   const path = event.url.pathname.replace(/\/+$/, "") || "/";
   const dataAsset = path.endsWith("/__data.json");
-  if (!building && event.request.method === "GET") {
-    const pageAsset = STATIC_APP_PAGES.has(path);
-    if ((pageAsset || dataAsset) && !event.url.search) {
-      const signedIn = (event.request.headers.get("cookie") ?? "").includes(
-        "cb_session=",
-      );
-      if (!signedIn) {
-        try {
-          const assets = (
-            event.platform as unknown as
-              | {
-                  env?: {
-                    ASSETS?: { fetch: (request: Request) => Promise<Response> };
-                  };
-                }
-              | undefined
-          )?.env?.ASSETS;
-          if (assets) return assets.fetch(event.request);
-        } catch {
-          /* local dev: fall through to the SvelteKit renderer */
-        }
-      }
-    }
-  }
-
   event.locals.user = sessionFromCookies(event.cookies);
   event.locals.subscription = null;
 
