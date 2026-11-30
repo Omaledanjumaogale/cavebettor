@@ -1,0 +1,144 @@
+/**
+ * Board bundle reader.
+ *
+ * The 6-hourly CI build computes every playable fixture's frozen pre-match
+ * prediction in Node (no CPU ceiling) and uploads kickoff-ordered chunks to
+ * R2 (`boards/manifest.json` + `boards/chunk-NNN.json`). Board pages read one
+ * chunk instead of parsing the whole feed and pricing fixtures inside a
+ * Workers invocation — that per-request compute was what breached the free
+ * plan's CPU allowance and produced the intermittent 500s.
+ *
+ * Everything here degrades gracefully: an absent or stale bundle falls back
+ * to on-demand prediction (`getPredictionSummary`), which stays correct and
+ * just costs more CPU.
+ */
+import { readCache } from '#lib/server/cache';
+import { registerLeague, registerTeam } from '#lib/data/registry';
+import type { Fixture, League, Team } from '#lib/types';
+import type { PredictionSummary } from '#lib/engine/predictions';
+
+export interface BoardRow {
+  fixture: Fixture;
+  prediction: PredictionSummary;
+}
+
+interface BoardChunk {
+  rows: BoardRow[];
+  teams: Record<string, Team>;
+  leagues: Record<string, League>;
+}
+
+interface BoardManifest {
+  generatedAt: string;
+  pageSize: number;
+  ids: string[];
+  days: string[];
+}
+
+const MEMO_MS = 5 * 60_000;
+let manifestMemo: { at: number; manifest: BoardManifest } | null = null;
+const chunkMemo = new Map<number, { at: number; chunk: BoardChunk }>();
+
+function fresh(at: number): boolean {
+  return Date.now() - at < MEMO_MS;
+}
+
+/** Is the bundle usable? False when no CI build has uploaded it yet. */
+export async function boardBundleReady(): Promise<BoardManifest | null> {
+  if (manifestMemo && fresh(manifestMemo.at)) return manifestMemo.manifest;
+  try {
+    const hit = await readCache<BoardManifest>('boards/manifest', true);
+    const manifest = hit?.value ?? null;
+    if (manifest?.ids?.length) {
+      manifestMemo = { at: Date.now(), manifest };
+      return manifest;
+    }
+  } catch {
+    /* no data plane — caller falls back to on-demand compute */
+  }
+  return null;
+}
+
+async function readChunk(index: number): Promise<BoardChunk | null> {
+  const memo = chunkMemo.get(index);
+  if (memo && fresh(memo.at)) return memo.chunk;
+  try {
+    const hit = await readCache<BoardChunk>(`boards/chunk-${String(index).padStart(3, '0')}`, true);
+    const chunk = hit?.value ?? null;
+    if (chunk?.rows) {
+      chunkMemo.set(index, { at: Date.now(), chunk });
+      // Register the chunk's team/league dictionary so resolvers
+      // (homeTeam/fixtureLeague) see real names without the feed.
+      for (const team of Object.values(chunk.teams ?? {})) registerTeam(team);
+      for (const league of Object.values(chunk.leagues ?? {})) registerLeague(league);
+      return chunk;
+    }
+  } catch {
+    /* fall through */
+  }
+  return null;
+}
+
+/** The manifest's kickoff-ordered day list, for the board's day chips. */
+export function boardDays(): string[] {
+  return manifestMemo?.manifest.days ?? [];
+}
+
+/**
+ * Rows for one slice of the default board (kickoff order, no filters).
+ * Returns null when the bundle cannot serve it and the caller must compute.
+ */
+export async function readBoardSlice(page: number, pageSize: number): Promise<{ rows: BoardRow[]; total: number } | null> {
+  const manifest = await boardBundleReady();
+  if (!manifest) return null;
+  const start = (page - 1) * pageSize;
+  const end = start + pageSize;
+  if (start >= manifest.ids.length) return { rows: [], total: manifest.ids.length };
+
+  const first = manifest.ids[start];
+  const firstChunk = Math.floor(manifest.ids.indexOf(first) / 100);
+  // Collect the (usually single) chunk(s) that cover the slice.
+  const chunkIndexes = new Set<number>();
+  for (let i = start; i < end && i < manifest.ids.length; i += 1) {
+    chunkIndexes.add(Math.floor(i / 100));
+  }
+  const rows: BoardRow[] = [];
+  for (const index of [...chunkIndexes].sort((a, b) => a - b)) {
+    const chunk = await readChunk(index);
+    if (!chunk) return null;
+    rows.push(...chunk.rows);
+  }
+  // Align with the requested slice.
+  const base = firstChunk * 100;
+  const slice = rows.slice(start - base, end - base);
+  return { rows: slice, total: manifest.ids.length };
+}
+
+/**
+ * Precomputed predictions for the given fixture ids, in one or two chunk
+ * reads. Missing ids are simply absent from the map.
+ */
+export async function readBoardPredictions(ids: string[]): Promise<Map<string, PredictionSummary>> {
+  const out = new Map<string, PredictionSummary>();
+  if (!ids.length) return out;
+  const manifest = await boardBundleReady();
+  if (!manifest) return out;
+  const position = new Map(manifest.ids.map((id, i) => [id, i]));
+  const chunkIndexes = new Set<number>();
+  for (const id of ids) {
+    const at = position.get(id);
+    if (at !== undefined) chunkIndexes.add(Math.floor(at / 100));
+  }
+  for (const index of [...chunkIndexes].sort((a, b) => a - b)) {
+    const chunk = await readChunk(index);
+    if (!chunk) continue;
+    for (const row of chunk.rows) out.set(row.fixture.id, row.prediction);
+  }
+  return out;
+}
+
+/** One precomputed prediction, or null when the bundle lacks the fixture. */
+export async function readBoardPrediction(fixtureId: string): Promise<PredictionSummary | null> {
+  const map = await readBoardPredictions([fixtureId]);
+  return map.get(fixtureId) ?? null;
+}

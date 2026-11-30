@@ -2,6 +2,7 @@ import { building } from '$app/environment';
 import { SPORTS } from '#lib/data/catalog';
 import { awayTeam, fixtureLeague, homeTeam, resolveTeam } from '#lib/data/registry';
 import { getPredictionSummary } from '#lib/engine/predictions';
+import { readBoardPredictions } from '#lib/server/board';
 import { round } from '#lib/engine/core';
 import { pageFixtureUniverse } from '#lib/server/feed';
 import type { PageServerLoad } from './$types';
@@ -39,10 +40,14 @@ export const load: PageServerLoad = async ({ url }) => {
     .slice(0, BOARD_CAP);
   const cardFor = (fixture: (typeof fixtures)[number]) => getPredictionSummary(fixture);
 
+  // One or two bundle chunk reads answer the whole slice's predictions.
+  const precomputed = await readBoardPredictions(fixtures.map((f) => f.id));
+  const predict = (fixture: (typeof fixtures)[number]) => precomputed.get(fixture.id) ?? cardFor(fixture);
+
   const bets: any[] = [];
   for (const fixture of fixtures) {
     if (sport !== 'all' && fixture.sport !== sport) continue;
-    const prediction = cardFor(fixture);
+    const prediction = predict(fixture);
     const league = fixtureLeague(fixture);
     const common = {
       fixtureId: fixture.id,

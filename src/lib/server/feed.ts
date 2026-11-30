@@ -2,6 +2,7 @@ import { readCache, writeCache } from '#lib/server/cache';
 import { fetchSportDay, fetchSportLive, isoDate, planFloor, type ApiFootballSport } from '#lib/server/providers/apiFootball';
 import { normaliseProviderFixtures } from '#lib/server/providers/normalise';
 import { registerLeague, registerTeam } from '#lib/data/registry';
+import type { League, Team } from '#lib/types';
 import { getFixtures } from '#lib/engine/fixtures';
 import { sortBySchedule } from '#lib/schedule';
 import { getPrediction } from '#lib/engine/predictions';
@@ -68,6 +69,8 @@ export interface FeedMeta {
   window: { from: string; to: string };
   requests: number;
   source: 'api-football';
+  /** Fixtures still to be played — lets the shell count without reading the feed. */
+  upcomingCount?: number;
 }
 
 export interface FeedBundle {
@@ -163,11 +166,13 @@ export async function refreshProviderFeed(options: { liveOnly?: boolean; sports?
   const mergedSports: Record<string, number> = options.sports?.length ? { ...(previousMeta?.value?.sports ?? {}), ...sports } : sports;
   for (const sport of target) if (!mergedSports[sport]) delete mergedSports[sport];
 
+  const nowStamp = Date.now();
   const meta: FeedMeta = {
     generatedAt: new Date().toISOString(),
     fixtureCount: fixtures.length,
     liveCount: fixtures.filter((f) => f.status === 'live' || f.status === 'halftime').length,
     leagues: new Set(fixtures.map((f) => f.leagueId)).size,
+    upcomingCount: fixtures.filter((f) => f.status === 'scheduled' && +new Date(f.kickoff) > nowStamp).length,
     sports: mergedSports,
     window: {
       from: previousMeta?.value?.window?.from ?? days[0] ?? isoDate(0),
@@ -180,7 +185,7 @@ export async function refreshProviderFeed(options: { liveOnly?: boolean; sports?
   if (fixtures.length) {
     hydrateRegistry(fixtures);
     // Plain write: reading first would cost a subrequest the free plan cannot spare.
-    await writeCache(FEED_KEY, fixtures, 6 * 3600_000, 'api-football');
+    await writeCache(FEED_KEY, compactFeed(fixtures), 6 * 3600_000, 'api-football');
     // Every collection also refreshes the retraining archive. It writes only
     // when a new result appears, so the extra subrequests are rare.
     await archiveSettlements(fixtures).catch(() => 0);
@@ -189,6 +194,52 @@ export async function refreshProviderFeed(options: { liveOnly?: boolean; sports?
   feedMemo = null;
   metaMemo = null;
   return meta;
+}
+
+/**
+ * Compact on-the-wire feed format (v2).
+ *
+ * The collected feed used to embed the full team and league objects on every
+ * fixture — 72% of 2.2 MB of JSON, and a JSON.parse of it costs ~31ms of CPU,
+ * three times a Workers invocation's allowance, which 503'd cold isolates.
+ * Teams and leagues now travel once in a dictionary; fixtures carry only ids,
+ * and reading re-registers the dictionary into the shared TEAM_MAP/LEAGUE_MAP
+ * so `homeTeam()`/`fixtureLeague()` resolve exactly as before.
+ */
+interface CompactFeed {
+  v: 2;
+  fixtures: Fixture[];
+  teams: Record<string, Team>;
+  leagues: Record<string, League>;
+}
+
+function compactFeed(fixtures: Fixture[]): CompactFeed {
+  const teams: Record<string, Team> = {};
+  const leagues: Record<string, League> = {};
+  const slim = fixtures.map((fixture) => {
+    const { homeTeam, awayTeam, league, ...rest } = fixture;
+    if (homeTeam) teams[homeTeam.id] = homeTeam;
+    if (awayTeam) teams[awayTeam.id] = awayTeam;
+    if (league) leagues[league.id] = league;
+    return rest as Fixture;
+  });
+  return { v: 2, fixtures: slim, teams, leagues };
+}
+
+function expandFeed(raw: { value?: unknown } | null | undefined): Fixture[] {
+  const value = raw?.value;
+  if (Array.isArray(value)) {
+    // Legacy format: objects are embedded; keep them registered for resolvers.
+    hydrateRegistry(value as Fixture[]);
+    return value as Fixture[];
+  }
+  if (value && typeof value === 'object' && Array.isArray((value as CompactFeed).fixtures)) {
+    const compact = value as unknown as CompactFeed;
+    for (const team of Object.values(compact.teams ?? {})) registerTeam(team);
+    for (const league of Object.values(compact.leagues ?? {})) registerLeague(league);
+    return compact.fixtures;
+  }
+  return [];
 }
 
 /**
@@ -212,9 +263,9 @@ export function resetFeedMemo(): void {
 export async function readProviderFixtures(): Promise<Fixture[]> {
   if (feedMemo && Date.now() - feedMemo.at < MEMO_MS) return feedMemo.fixtures;
 
-  const [cached, live] = await Promise.all([readCache<Fixture[]>(FEED_KEY, true), readCache<Fixture[]>(LIVE_KEY, true)]);
-  const fixtures = Array.isArray(cached?.value) ? cached.value.slice() : [];
-  const liveRows = Array.isArray(live?.value) ? live.value : [];
+  const [cached, liveRaw] = await Promise.all([readCache<unknown>(FEED_KEY, true), readCache<unknown>(LIVE_KEY, true)]);
+  const fixtures = expandFeed(cached).slice();
+  const liveRows = expandFeed(liveRaw);
 
   const byId = new Map(fixtures.map((fixture) => [fixture.id, fixture]));
 
@@ -287,7 +338,20 @@ export async function feedMeta(): Promise<(FeedMeta & { ageMs: number; stale: bo
 
 /** Cheap counts for the shell; reuses the memo instead of re-reading the feed. */
 export async function wireCounts(): Promise<{ fixtures: number; live: number; upcoming: number; competitions: number; sports: number; updatedAt: string | null }> {
-  const [fixtures, meta] = await Promise.all([readProviderFixtures(), feedMeta()]);
+  const meta = await feedMeta();
+  // The shell never needs the fixture array: counts come straight from the
+  // small meta document, so a page view costs one ~2 KB read, not a 2 MB parse.
+  if (meta?.fixtureCount) {
+    return {
+      fixtures: meta.fixtureCount,
+      live: meta.liveCount ?? 0,
+      upcoming: meta.upcomingCount ?? 0,
+      competitions: meta.leagues ?? 0,
+      sports: Object.keys(meta.sports ?? {}).length,
+      updatedAt: meta.generatedAt ?? null
+    };
+  }
+  const [fixtures, freshMeta] = await Promise.all([readProviderFixtures(), feedMeta()]);
   const now = Date.now();
   let live = 0;
   let upcoming = 0;
@@ -301,7 +365,7 @@ export async function wireCounts(): Promise<{ fixtures: number; live: number; up
     upcoming,
     competitions: new Set(fixtures.map((f) => f.leagueId)).size,
     sports: new Set(fixtures.map((f) => f.sport)).size,
-    updatedAt: meta?.generatedAt ?? null
+    updatedAt: freshMeta?.generatedAt ?? null
   };
 }
 
@@ -427,8 +491,8 @@ export async function refreshLiveNow(options: { sports?: ApiFootballSport[] } = 
   }
 
   // Keep the other sports' live rows when this run only covers one sport.
-  const previous = options.sports?.length ? await readCache<Fixture[]>(LIVE_KEY, true) : null;
-  const previousRows = Array.isArray(previous?.value) ? previous.value : [];
+  const previous = options.sports?.length ? await readCache<unknown>(LIVE_KEY, true) : null;
+  const previousRows = expandFeed(previous);
 
   // An empty sweep is meaningful: it means everything that was in play has
   // finished. Returning early here used to leave the last match stuck on the
@@ -496,7 +560,7 @@ export async function refreshLiveNow(options: { sports?: ApiFootballSport[] } = 
   // Always write the sweep — an empty list is how the last match leaves the
   // live board. Skipping the write when nothing is in play left stale rows in
   // R2 that the next read would happily serve as "live" again.
-  await writeCache(LIVE_KEY, fixtures, 3 * 3600_000, 'api-football');
+  await writeCache(LIVE_KEY, compactFeed(fixtures), 3 * 3600_000, 'api-football');
 
   // Keep the headline metadata honest about what is in play right now.
   const meta = await readCache<FeedMeta>(META_KEY, true);

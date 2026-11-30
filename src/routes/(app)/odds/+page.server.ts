@@ -1,7 +1,8 @@
 import { building } from '$app/environment';
 import { BOOKMAKERS, LEAGUE_MAP, TEAM_MAP } from '#lib/data/catalog';
 import { awayTeam, fixtureLeague, homeTeam, resolveTeam } from '#lib/data/registry';
-import { getPrediction } from '#lib/engine/predictions';
+import { getPrediction, summarisePrediction } from '#lib/engine/predictions';
+import { readBoardPredictions } from '#lib/server/board';
 import { arbitrage, bookPrices } from '#lib/engine/books';
 import { getOddsMovers } from '#lib/engine/analytics';
 import { pageFixtureUniverse } from '#lib/server/feed';
@@ -46,11 +47,16 @@ export const load: PageServerLoad = async ({ url }) => {
     })
   }));
 
+  // Arbitrage scan is bounded: pricing every upcoming fixture costs ~4.5s of
+  // CPU in one invocation, which 503'd the desk on cold isolates. The nearest
+  // kick-offs are the actionable ones.
+  const arbPre = await readBoardPredictions(upcoming.slice(0, 24).map((f) => f.id));
   const arbs = upcoming
+    .slice(0, 24)
     .map((f) => {
       const home = resolveTeam(f.homeId, f.leagueId);
       const away = resolveTeam(f.awayId, f.leagueId);
-      const p = getPrediction(f);
+      const p = arbPre.get(f.id) ?? summarisePrediction(getPrediction(f));
       const probabilities =
         p.probabilities.draw > 0.005
           ? [p.probabilities.home, p.probabilities.draw, p.probabilities.away]

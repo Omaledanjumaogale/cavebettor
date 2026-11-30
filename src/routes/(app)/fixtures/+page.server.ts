@@ -1,9 +1,10 @@
 import { building } from '$app/environment';
 import { LEAGUES, SPORTS, TEAM_MAP } from '#lib/data/catalog';
 import { fixtureLeague, homeTeam, awayTeam } from '#lib/data/registry';
-import { getPredictionSummary } from '#lib/engine/predictions';
+import { getPredictionSummary, type PredictionSummary } from '#lib/engine/predictions';
 import { feedMeta, pageFixtureUniverse, sportCounts } from '#lib/server/feed';
 import { FINISHED_TTL_MS, lifecycleOf } from '#lib/server/lifecycle';
+import { boardBundleReady, boardDays, readBoardSlice } from '#lib/server/board';
 import { compareSchedule, nextUp, sortBySchedule } from '#lib/schedule';
 import type { PageServerLoad } from './$types';
 
@@ -26,16 +27,60 @@ export const load: PageServerLoad = async ({ url }) => {
   const within = params.get('within') ?? 'all';
   const page = Math.max(1, Number(params.get('page') ?? '1') || 1);
 
-  const [universe, meta] = await Promise.all([pageFixtureUniverse(), feedMeta()]);
-  const all = universe.fixtures;
-
   const dayKey = (iso: string) => iso.slice(0, 10);
   const today = new Date().toISOString().slice(0, 10);
-  const days = [...new Set(all.map((f) => dayKey(f.kickoff)))].sort();
   // Day filter: absent or "today" means today's date at request time; "every"
   // lifts the day filter entirely. Anything else is an explicit ISO date.
   const rawDay = params.get('day') ?? '';
   const day = rawDay === 'every' ? 'all' : rawDay && /^\d{4}-\d{2}-\d{2}$/.test(rawDay) ? rawDay : today;
+
+  const meta = await feedMeta();
+
+  // ── Fast path: the default board is served from the CI prediction bundle ─
+  // One precomputed chunk replaces the full-feed parse plus dozens of
+  // per-fixture pricing passes that breached the Workers CPU allowance.
+  const atDefaults = !building && sport === 'all' && league === 'all' && status === 'upcoming' && day === today && !q && within === 'all' && view === 'grid';
+  if (atDefaults) {
+    const manifest = await boardBundleReady();
+    const slice = manifest ? await readBoardSlice(page, PAGE_SIZE) : null;
+    if (slice && meta?.fixtureCount) {
+      const rows = slice.rows;
+      const upcomingNext = nextUp(rows, Date.now());
+      const nextUpId = upcomingNext?.fixture.id ?? null;
+      return {
+        filters: { sport, league, status, q, view, day, within },
+        ordering: {
+          by: 'kickoff:asc',
+          generatedAt: new Date().toISOString(),
+          nextUpId
+        },
+        total: meta.fixtureCount,
+        filteredTotal: slice.total,
+        stats: { live: meta.liveCount ?? 0, upcoming: meta.upcomingCount ?? slice.total, finished: Math.max(0, meta.fixtureCount - (meta.liveCount ?? 0) - slice.total), leagues: meta.leagues ?? 0, provider: true },
+        finishedWindowHours: FINISHED_TTL_MS / 3_600_000,
+        sportCounts: {},
+        page,
+        pageCount: Math.max(1, Math.ceil(slice.total / PAGE_SIZE)),
+        fixtures: rows,
+        leagues: [],
+        days: boardDays(),
+        today,
+        sports: SPORTS,
+        feed: {
+          source: 'provider' as const,
+          generatedAt: meta.generatedAt ?? null,
+          ageMs: meta.ageMs ?? null,
+          stale: meta.stale ?? false,
+          leagues: meta.leagues ?? 0,
+          liveCount: meta.liveCount ?? 0
+        }
+      };
+    }
+  }
+
+  const [universe, freshMeta] = await Promise.all([pageFixtureUniverse(), feedMeta()]);
+  const all = universe.fixtures;
+  const days = [...new Set(all.map((f) => dayKey(f.kickoff)))].sort();
 
   const WINDOWS: Record<string, number> = { '1h': 1, '3h': 3, '6h': 6, '12h': 12, '24h': 24 };
   const windowHours = WINDOWS[within] ?? 0;
@@ -150,9 +195,9 @@ export const load: PageServerLoad = async ({ url }) => {
       source: universe.source,
       generatedAt: meta?.generatedAt ?? null,
       ageMs: meta?.ageMs ?? null,
-      stale: meta?.stale ?? false,
-      leagues: meta?.leagues ?? leagueCounts.size,
-      liveCount: meta?.liveCount ?? live
+      stale: freshMeta?.stale ?? false,
+      leagues: freshMeta?.leagues ?? leagueCounts.size,
+      liveCount: freshMeta?.liveCount ?? live
     }
   };
 };

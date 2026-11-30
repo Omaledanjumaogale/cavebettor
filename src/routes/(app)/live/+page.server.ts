@@ -1,6 +1,7 @@
 import { SPORTS } from '#lib/data/catalog';
 import { fixtureLeague, resolveTeam } from '#lib/data/registry';
 import { getPredictionSummary } from '#lib/engine/predictions';
+import { readBoardPredictions } from '#lib/server/board';
 import { readSnapshot } from '#lib/server/live';
 import { feedMeta, pageFixtureUniverse } from '#lib/server/feed';
 import { FINISHED_TTL_MS, partitionFixtures } from '#lib/server/lifecycle';
@@ -51,9 +52,13 @@ export const load: PageServerLoad = async () => {
 
   const rows = (items: any[]) => items.map((row: any) => ({ fixture: row.fixture ?? row }));
 
+  // Frozen pre-match calls: the CI bundle answers with one chunk read instead
+  // of pricing every in-play fixture inside the invocation.
+  const precomputed = await readBoardPredictions((liveRows as any[]).map((row) => (row.fixture ?? row).id));
+
   const pack = (row: { fixture: any }) => {
     const f = row.fixture;
-    const p = getPredictionSummary(f);
+    const p = precomputed.get(f.id) ?? getPredictionSummary(f);
     return {
       fixture: f,
       prediction: p,
