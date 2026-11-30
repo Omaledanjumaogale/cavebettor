@@ -1,12 +1,42 @@
-import { getAnalytics, getDailyBrief, getDashboard, getOddsMovers } from '#lib/engine/analytics';
-import { summarisePrediction } from '#lib/engine/predictions';
+import { getAnalytics, getBankroll, getDailyBrief, getDashboard, getMetrics, getOddsMovers } from '#lib/engine/analytics';
+import { getPredictionSummary, summarisePrediction, type PredictionSummary } from '#lib/engine/predictions';
 import { LEAGUES, MODELS, DATA_SOURCES, TEAM_MAP, LEAGUE_MAP } from '#lib/data/catalog';
 import { awayTeam, fixtureLeague, homeTeam } from '#lib/data/registry';
 import { feedMeta, mergedFixtures, sportCounts } from '#lib/server/feed';
+import { boardBundleReady, readBoardSlice } from '#lib/server/board';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async () => {
-  const dashboard = getDashboard();
+  // ── Fast path: the CI prediction bundle answers the board sections ───────
+  // One or two chunk reads replace the dashboard's on-demand scan (dozens of
+  // per-fixture pricing passes that pushed cold isolates over the CPU limit
+  // and produced the intermittent 503s).
+  const manifest = await boardBundleReady();
+  const bundleRows = manifest ? await readBoardSlice(1, 200) : null;
+  const dashboard = bundleRows
+    ? {
+        metrics: getMetrics(),
+        curve: getBankroll(),
+        live: [] as never[],
+        upcoming: [] as never[],
+        finished: [] as never[],
+        valueBets: [] as never[],
+        predictions: bundleRows.rows.map((row) => ({ fixture: row.fixture, prediction: row.prediction })),
+        counts: {
+          fixtures: 0,
+          live: 0,
+          upcoming: 0,
+          finished: 0,
+          leagues: 0,
+          markets: 0,
+          sports: 5,
+          bookmakers: 0,
+          sources: 0,
+          avgConfidence: Math.round(bundleRows.rows.reduce((a, r) => a + r.prediction.confidence, 0) / Math.max(1, bundleRows.rows.length)),
+          valueBets: bundleRows.rows.reduce((a, r) => a + r.prediction.valueBets.length, 0)
+        }
+      }
+    : getDashboard();
   const analytics = getAnalytics();
   const [wireSet, wireMeta] = await Promise.all([mergedFixtures(), feedMeta()]);
 
@@ -40,16 +70,43 @@ export const load: PageServerLoad = async () => {
   };
 
   const { counts, metrics } = dashboard;
-  const curve = dashboard.curve.filter((_, i) => i % 2 === 0);
+  const curve = dashboard.curve.filter((row: any, i: number) => i % 2 === 0);
+
+  // Bundle rows already carry summaries; on the compute path they carry full
+  // predictions that need trimming.
+  const predictFor = (id: string) => {
+    const hit = dashboard.predictions.find((p: any) => p.fixture.id === id);
+    if (!hit) return null;
+    return bundleRows ? (hit.prediction as PredictionSummary) : summarisePrediction(hit.prediction as Parameters<typeof summarisePrediction>[0]);
+  };
+
   const live = dashboard.live.slice(0, 6).map((f) => ({
     fixture: f,
-    prediction: summarisePrediction(dashboard.predictions.find((p) => p.fixture.id === f.id)!.prediction)
+    prediction: predictFor(f.id) ?? getPredictionSummary(f)
   }));
-  const upcoming = dashboard.upcoming.slice(0, 8).map((f) => ({
-    fixture: f,
-    prediction: summarisePrediction(dashboard.predictions.find((p) => p.fixture.id === f.id)!.prediction)
-  }));
-  const valueBets = dashboard.valueBets.map((v) => ({
+  // Bundle path: the precomputed rows ARE the upcoming board (kickoff order).
+  const upcoming = bundleRows
+    ? bundleRows.rows.filter((row) => row.fixture.status === 'scheduled').slice(0, 8)
+    : dashboard.upcoming.slice(0, 8).map((f) => ({
+        fixture: f,
+        prediction: predictFor(f.id) ?? getPredictionSummary(f)
+      }));
+
+  // Value bets straight off the precomputed rows, ranked by edge.
+  const valueBets = bundleRows
+    ? bundleRows.rows
+        .flatMap((row) =>
+          row.prediction.valueBets.map((bet) => ({
+            ...bet,
+            fixture: row.fixture,
+            fixtureLabel: `${row.fixture.homeTeam?.name ?? row.fixture.homeId} vs ${row.fixture.awayTeam?.name ?? row.fixture.awayId}`,
+            leagueLabel: row.fixture.league?.name ?? row.fixture.leagueId,
+            sport: row.fixture.sport
+          }))
+        )
+        .sort((a, b) => b.edge - a.edge)
+        .slice(0, 8)
+    : dashboard.valueBets.map((v) => ({
     ...v,
     fixture: v.fixture,
     fixtureLabel: `${TEAM_MAP[v.fixture.homeId]?.name} vs ${TEAM_MAP[v.fixture.awayId]?.name}`,
