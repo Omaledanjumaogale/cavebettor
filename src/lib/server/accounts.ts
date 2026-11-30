@@ -114,18 +114,40 @@ function cloudSecret(): string {
   return privateEnv.CAVEBETTOR_SYNC_SECRET || process.env.CAVEBETTOR_SYNC_SECRET || '';
 }
 
+type CloudState = 'ok' | 'down' | 'unconfigured';
+let cloudState: CloudState = 'ok';
+
+/** Whether the cloud control plane is healthy, degraded or not configured. */
+export function accountCloudState(): CloudState {
+  return cloudState;
+}
+
+/** Honest message for a degraded account service; shown instead of 500s. */
+export const ACCOUNT_SERVICE_DOWN = 'The account service is temporarily unavailable. Please try again in a minute, or sign in with E-WIN, Google or GitHub meanwhile.';
+
 async function cloudCall<T>(method: 'query' | 'mutation' | 'action', name: string, args: Record<string, unknown>): Promise<T | null> {
+  const { convexClient, withTimeout, convexConfigured, convexCoolingDown, noteConvexFailure } = await import(
+    '#lib/server/convexClient'
+  );
+  if (!convexConfigured()) {
+    cloudState = 'unconfigured';
+    return null;
+  }
+  if (convexCoolingDown()) return null;
+  const secret = cloudSecret();
+  if (!secret) return null;
   try {
-    const { convexClient, withTimeout, convexConfigured } = await import('#lib/server/convexClient');
-    if (!convexConfigured()) return null;
-    const secret = cloudSecret();
-    if (!secret) return null;
     const client = convexClient() as unknown as Record<string, (n: string, a: unknown) => Promise<T>>;
-    return await withTimeout(client[method](name, { ...args, secret }), 4000);
+    const result = await withTimeout(client[method](name, { ...args, secret }), 4000);
+    cloudState = 'ok';
+    return result;
   } catch {
+    cloudState = 'down';
+    noteConvexFailure();
     return null;
   }
 }
+
 
 export async function findAccount(email: string): Promise<AccountRecord | null> {
   const normalised = normaliseEmail(email);
@@ -200,24 +222,14 @@ export async function createAccount(input: {
   }
   if (remote && remote.ok === false && remote.error) return { ok: false, error: remote.error };
 
-  const saltBytes = crypto.getRandomValues(new Uint8Array(16));
-  const salt = base64url(saltBytes);
-  const account: AccountRecord = {
-    email,
-    name,
-    hash: await derive(input.password, salt),
-    salt,
-    iterations: ITERATIONS,
-    role: 'analyst',
-    provider: 'password',
-    createdAt: new Date().toISOString(),
-    plan: 'starter'
-  };
-  await writeCache(accountKey(email), account, ACCOUNT_TTL, 'accounts');
-  return { ok: true, account };
+  // Cloud unavailable: never hash here (PBKDF2 would breach the CPU limit).
+  return { ok: false, error: ACCOUNT_SERVICE_DOWN };
 }
 
-export async function verifyAccount(email: string, password: string): Promise<AccountRecord | null> {
+export async function verifyAccount(
+  email: string,
+  password: string
+): Promise<AccountRecord | { unavailable: true } | null> {
   const normalised = normaliseEmail(email);
 
   const remote = await cloudCall<
@@ -239,8 +251,15 @@ export async function verifyAccount(email: string, password: string): Promise<Ac
     };
   }
 
+  if (cloudState === 'down') return { unavailable: true } as const;
+
   const account = await findAccount(normalised);
   if (!account || !account.salt) return null;
+  // PBKDF2 (210k iterations ≈ 320ms CPU) can never run inside a Worker on the
+  // free plan — it breaches the CPU allowance and 500s the request. Local-hash
+  // verification only happens in development, where there is no CPU limit.
+  const { dev } = await import('$app/environment');
+  if (!dev) return { unavailable: true } as const;
   const candidate = await derive(password, account.salt, account.iterations);
   if (!safeEqual(candidate, account.hash)) return null;
   const updated: AccountRecord = { ...account, lastLoginAt: new Date().toISOString() };

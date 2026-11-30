@@ -3,7 +3,7 @@ export const prerender = true;
 import { building } from '$app/environment';
 import { SPORTS } from '#lib/data/catalog';
 import { awayTeam, fixtureLeague, homeTeam, resolveTeam } from '#lib/data/registry';
-import { getPrediction } from '#lib/engine/predictions';
+import { getPredictionSummary } from '#lib/engine/predictions';
 import { round } from '#lib/engine/core';
 import { pageFixtureUniverse } from '#lib/server/feed';
 import type { PageServerLoad } from './$types';
@@ -31,10 +31,15 @@ export const load: PageServerLoad = async ({ url }) => {
   // of 32: the board exists to project the whole schedule, and a fixture that
   // is omitted here simply never appears for the punter.
   const horizon = now + 3 * 86_400_000;
+  // Bounded board: a cold request prices at most the nearest fixtures so a
+  // Workers invocation stays inside its CPU allowance. Kick-off sorted, so
+  // the board still leads with the matches about to be played.
+  const BOARD_CAP = 120;
   const fixtures = universe.fixtures
     .filter((fixture) => fixture.status !== 'finished' && +new Date(fixture.kickoff) <= horizon)
-    .sort((a, b) => +new Date(a.kickoff) - +new Date(b.kickoff));
-  const cardFor = (fixture: (typeof fixtures)[number]) => getPrediction(fixture);
+    .sort((a, b) => +new Date(a.kickoff) - +new Date(b.kickoff))
+    .slice(0, BOARD_CAP);
+  const cardFor = (fixture: (typeof fixtures)[number]) => getPredictionSummary(fixture);
 
   const bets: any[] = [];
   for (const fixture of fixtures) {

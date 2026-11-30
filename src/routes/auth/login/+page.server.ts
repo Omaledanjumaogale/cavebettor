@@ -66,6 +66,11 @@ export const actions: Actions = {
     }
 
     const account = await verifyAccount(email, password);
+    if (account && 'unavailable' in account) {
+      // Degraded account service: this is not the user's fault, so it does not
+      // count toward the lockout. Point at the SSO providers that still work.
+      return fail(503, { email, error: 'Password sign-in is temporarily unavailable. Try again shortly, or use E-WIN, Google or GitHub sign-in.' });
+    }
     if (!account) {
       await noteFailure(email);
       // Give a generic answer so the form cannot be used to enumerate accounts.

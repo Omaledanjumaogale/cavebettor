@@ -3,13 +3,13 @@ export const prerender = true;
 import { building } from '$app/environment';
 import { LEAGUES, SPORTS, TEAM_MAP } from '#lib/data/catalog';
 import { fixtureLeague, homeTeam, awayTeam } from '#lib/data/registry';
-import { getPrediction } from '#lib/engine/predictions';
+import { getPredictionSummary } from '#lib/engine/predictions';
 import { feedMeta, pageFixtureUniverse, sportCounts } from '#lib/server/feed';
 import { FINISHED_TTL_MS, lifecycleOf } from '#lib/server/lifecycle';
 import { compareSchedule, nextUp, sortBySchedule } from '#lib/schedule';
 import type { PageServerLoad } from './$types';
 
-const PAGE_SIZE = 48;
+const PAGE_SIZE = 24;
 
 export const load: PageServerLoad = async ({ url }) => {
   // Prerendering has no query string; the static shell is the unfiltered board.
@@ -74,7 +74,7 @@ export const load: PageServerLoad = async ({ url }) => {
 
   // The value filter applies before pagination, otherwise a page can be
   // half empty while later pages still contain qualifying fixtures.
-  const eligible = status === 'value' ? filtered.filter((f) => getPrediction(f).valueBets.length > 0) : filtered;
+  const eligible = status === 'value' ? filtered.filter((f) => getPredictionSummary(f).valueBets.length > 0) : filtered;
 
   // Rank by the schedule before slicing: the page must show the next matches,
   // not the most likely ones. Probability ranks the value board instead.
@@ -84,7 +84,7 @@ export const load: PageServerLoad = async ({ url }) => {
   const pageCount = Math.max(1, Math.ceil(scheduled.length / PAGE_SIZE));
   const safePage = Math.min(page, pageCount);
   const window = scheduled.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
-  const rows = window.map((fixture) => ({ fixture, prediction: getPrediction(fixture) }));
+  const rows = window.map((fixture) => ({ fixture, prediction: getPredictionSummary(fixture) }));
 
   // The single earliest kick-off that has not started yet, marked on the page.
   const upcomingNext = nextUp(rows, Date.now());

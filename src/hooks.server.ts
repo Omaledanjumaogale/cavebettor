@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { json } from "@sveltejs/kit";
 import type { Handle } from "@sveltejs/kit";
 import { building } from "$app/environment";
@@ -13,6 +14,33 @@ const DEVICE_LIMIT_PATH = "/auth/device-limit";
 /** API routes answer with JSON rather than the friendly limit page. */
 function isApiRequest(path: string): boolean {
   return path.startsWith("/api/");
+}
+
+/**
+ * Short-lived in-process memo for per-request state.
+ *
+ * The device registry and subscription record used to be read from R2 on
+ * every signed-in page view — two round trips of latency per navigation.
+ * A 30-second process memo keeps enforcement (a third device is still caught
+ * the moment it signs in) while repeat navigation skips the data plane
+ * entirely.
+ */
+const requestMemo = new Map<string, { at: number; value: unknown }>();
+const MEMO_TTL_MS = 30_000;
+
+function memoGet<T>(key: string): T | undefined {
+  const hit = requestMemo.get(key);
+  if (!hit) return undefined;
+  if (Date.now() - hit.at > MEMO_TTL_MS) {
+    requestMemo.delete(key);
+    return undefined;
+  }
+  return hit.value as T;
+}
+
+function memoSet(key: string, value: unknown): void {
+  if (requestMemo.size > 200) requestMemo.clear();
+  requestMemo.set(key, { at: Date.now(), value });
 }
 
 /** App pages that are emitted as static HTML at build time. */
@@ -47,9 +75,9 @@ export const handle: Handle = async ({ event, resolve }) => {
   // pagination, value mode) or a signed-in session needs the live server load,
   // so it falls through to SvelteKit. `__data.json` follows the same rule for
   // client-side navigation.
+  const path = event.url.pathname.replace(/\/+$/, "") || "/";
+  const dataAsset = path.endsWith("/__data.json");
   if (!building && event.request.method === "GET") {
-    const path = event.url.pathname.replace(/\/+$/, "") || "/";
-    const dataAsset = path.endsWith("/__data.json");
     const pageAsset = STATIC_APP_PAGES.has(path);
     if ((pageAsset || dataAsset) && !event.url.search) {
       const signedIn = (event.request.headers.get("cookie") ?? "").includes(
@@ -94,10 +122,17 @@ export const handle: Handle = async ({ event, resolve }) => {
   if (event.locals.user) {
     const user = event.locals.user;
 
-    // Subscription state rides along for every signed-in render.
-    event.locals.subscription = await readSubscription(user.email).catch(
-      () => null,
-    );
+    // Subscription state rides along for every signed-in render (memoised 30s).
+    const subKey = `sub:${user.email.toLowerCase()}`;
+    const cachedSub = memoGet<App.Locals["subscription"]>(subKey);
+    if (cachedSub !== undefined) {
+      event.locals.subscription = cachedSub;
+    } else {
+      event.locals.subscription = await readSubscription(user.email).catch(
+        () => null,
+      );
+      memoSet(subKey, event.locals.subscription);
+    }
 
     // Login-sharing guard: one account opens on at most MAX_DEVICES devices
     // at once. The first two browsers to sign in register themselves; a third
@@ -107,13 +142,21 @@ export const handle: Handle = async ({ event, resolve }) => {
       !event.url.pathname.startsWith("/auth/")
     ) {
       try {
-        const outcome = await checkDevice({
-          email: user.email,
-          deviceId,
-          userAgent: event.request.headers.get("user-agent"),
-          sessionExpiresAt: user.exp,
-        });
-        if (outcome.outcome === "limit_reached") {
+        // Skip the registry round trip when this device was already accepted
+        // in the last 30 seconds.
+        const deviceKey = `dev:${user.email.toLowerCase()}:${deviceId}`;
+        let outcome: string | undefined = memoGet<string>(deviceKey);
+        if (outcome === undefined) {
+          const check = await checkDevice({
+            email: user.email,
+            deviceId,
+            userAgent: event.request.headers.get("user-agent"),
+            sessionExpiresAt: user.exp,
+          });
+          outcome = check.outcome;
+          memoSet(deviceKey, outcome);
+        }
+        if (outcome === "limit_reached") {
           if (isApiRequest(event.url.pathname)) {
             return json(
               {
@@ -155,6 +198,69 @@ export const handle: Handle = async ({ event, resolve }) => {
     }
   } catch {
     /* pre-rendered route — no Cloudflare bindings available */
+  }
+
+  // ── Response cache for the data-heavy boards ──────────────────────────
+  // Full-page HTML and __data.json for the app boards are identical for the
+  // same filters, and their server render costs hundreds of milliseconds of
+  // CPU — exactly the budget a Workers invocation does not have to spare.
+  // Every repeat navigation within the TTL is served from the edge cache:
+  // instant on screen and zero CPU in the isolate. The cache key includes a
+  // hash of the viewer so one subscriber's page can never be served to
+  // another; Set-Cookie, redirects and error responses are never cached, so
+  // a cold 500 cannot stick and session/device cookies stay per-browser.
+  const CACHEABLE_PATHS = new Set(STATIC_APP_PAGES);
+  const cacheable =
+    !building &&
+    event.request.method === "GET" &&
+    !event.url.pathname.startsWith("/auth/") &&
+    (CACHEABLE_PATHS.has(path) || dataAsset);
+  if (cacheable) {
+    const userHash = event.locals.user
+      ? createHash("sha256").update(event.locals.user.email.toLowerCase()).digest("hex").slice(0, 12)
+      : "anon";
+    const cacheKey = new Request(`${event.url.origin}${event.url.pathname}${event.url.search}|${userHash}`);
+    try {
+      const edgeCache = (globalThis as unknown as { caches?: { default: { match: (r: Request) => Promise<Response | undefined> } } }).caches?.default;
+      if (edgeCache) {
+        const hit = await edgeCache.match(cacheKey);
+        if (hit) return hit;
+      }
+    } catch {
+      /* cache unavailable (local dev) — compute as usual */
+    }
+
+    const response = await resolve(event);
+    response.headers.set("X-Content-Type-Options", "nosniff");
+    response.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+    response.headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+    response.headers.set("X-Frame-Options", "SAMEORIGIN");
+
+    if (
+      response.status === 200 &&
+      !response.headers.has("Set-Cookie") &&
+      !response.headers.has("Location")
+    ) {
+      try {
+        const edgeCache = (globalThis as unknown as { caches?: { default: { put: (r: Request, res: Response) => Promise<void> } } }).caches?.default;
+        const waitUntil = (
+          event as unknown as { platform?: { context?: { waitUntil?: (p: Promise<unknown>) => void } } }
+        ).platform?.context?.waitUntil;
+        if (edgeCache && waitUntil) {
+          const stored = new Response(response.clone().body, {
+            status: 200,
+            headers: new Headers({
+              "content-type": response.headers.get("content-type") ?? "text/html; charset=utf-8",
+              "cache-control": "public, max-age=45, stale-while-revalidate=30"
+            })
+          });
+          waitUntil(edgeCache.put(cacheKey, stored));
+        }
+      } catch {
+        /* cache unavailable — the response still goes out normally */
+      }
+    }
+    return response;
   }
 
   const response = await resolve(event);

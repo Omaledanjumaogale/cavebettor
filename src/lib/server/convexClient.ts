@@ -26,6 +26,26 @@ export function convexClient(): ConvexHttpClient {
   return client;
 }
 
+/**
+ * Circuit breaker.
+ *
+ * When the Convex deployment is degraded (paused plan, outage, quota), every
+ * call costs a full round trip before failing, and auth falls back to
+ * in-Worker password hashing that the Workers CPU allowance cannot afford.
+ * After the first failure the breaker trips for 60s: callers skip Convex
+ * immediately and take their graceful fallback instead.
+ */
+let lastFailureAt = 0;
+const FAILURE_COOLDOWN_MS = 60_000;
+
+export function convexCoolingDown(): boolean {
+  return Date.now() - lastFailureAt < FAILURE_COOLDOWN_MS;
+}
+
+export function noteConvexFailure(): void {
+  lastFailureAt = Date.now();
+}
+
 /** Run a Convex call with a hard timeout so a slow backend never blocks a page. */
 export async function withTimeout<T>(promise: Promise<T>, ms = 2600): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;

@@ -2,7 +2,7 @@ export const prerender = true;
 
 import { SPORTS } from '#lib/data/catalog';
 import { fixtureLeague, resolveTeam } from '#lib/data/registry';
-import { getPrediction } from '#lib/engine/predictions';
+import { getPredictionSummary } from '#lib/engine/predictions';
 import { readSnapshot } from '#lib/server/live';
 import { feedMeta, pageFixtureUniverse } from '#lib/server/feed';
 import { FINISHED_TTL_MS, partitionFixtures } from '#lib/server/lifecycle';
@@ -51,7 +51,7 @@ export const load: PageServerLoad = async () => {
 
   const pack = (row: { fixture: any }) => {
     const f = row.fixture;
-    const p = getPrediction(f);
+    const p = getPredictionSummary(f);
     return {
       fixture: f,
       prediction: p,

@@ -1329,6 +1329,52 @@ function cachePrediction(key: string, prediction: Prediction): Prediction {
   return prediction;
 }
 
+/**
+ * List-page projection.
+ *
+ * A full Prediction carries every market ladder and the score grid — about
+ * 37 KB of JSON per fixture, of which list pages render none. Sending that to
+ * a browser (or hydrating it) made boards weigh megabytes: live.html alone
+ * hit 5 MB. The summary keeps everything a row, card or desk shows and drops
+ * the ~30 KB each fixture never needs, so a 48-fixture page shrinks from
+ * ~2 MB to well under 500 KB.
+ */
+export type PredictionSummary = Omit<
+  Prediction,
+  | 'markets'
+  | 'scoreGrid'
+  | 'topScorelines'
+  | 'components'
+  | 'modelVersion'
+  | 'ensembleVersion'
+  | 'settlement'
+  | 'modelLabel'
+  | 'scoreUnit'
+  | 'generatedAt'
+>;
+
+export function summarisePrediction(prediction: Prediction): PredictionSummary {
+  const {
+    markets,
+    scoreGrid,
+    topScorelines,
+    components,
+    modelVersion,
+    ensembleVersion,
+    settlement,
+    modelLabel,
+    scoreUnit,
+    generatedAt,
+    ...summary
+  } = prediction;
+  return summary;
+}
+
+/** Compute once, then strip the heavy internals for list transport. */
+export function getPredictionSummary(fixture: Fixture): PredictionSummary {
+  return summarisePrediction(getPrediction(fixture));
+}
+
 export function getPrediction(fixture: Fixture): Prediction {
   const key = `pre:${fixture.id}`;
   const hit = predictionCache.get(key);

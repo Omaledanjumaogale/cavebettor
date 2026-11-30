@@ -98,12 +98,17 @@ export async function checkDevice(input: {
 
   const existing = registry.devices.find((device) => device.id === fp);
   if (existing) {
-    existing.lastSeen = now;
-    existing.sessionExpiresAt = Math.max(
-      existing.sessionExpiresAt,
-      input.sessionExpiresAt,
-    );
-    await writeCache(key, registry, REGISTRY_TTL, "devices");
+    // Every request used to rewrite the registry (one R2 write per page view).
+    // Touches are throttled: the stored lastSeen only refreshes once a minute,
+    // which keeps device expiry accurate enough and removes the write load.
+    if (now - existing.lastSeen > 60_000) {
+      existing.lastSeen = now;
+      existing.sessionExpiresAt = Math.max(
+        existing.sessionExpiresAt,
+        input.sessionExpiresAt,
+      );
+      await writeCache(key, registry, REGISTRY_TTL, "devices");
+    }
     return { outcome: "touched", registry, fingerprint: fp };
   }
 

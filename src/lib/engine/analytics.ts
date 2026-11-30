@@ -26,10 +26,28 @@ export function getPredictions(fixtures: Fixture[] = getFixtures()) {
   return fixtures.map((f) => ({ fixture: f, prediction: getPrediction(f) }));
 }
 
-/** All value selections currently on the board, ranked. */
+/**
+ * The near board: live matches plus the next matches by kick-off.
+ *
+ * Analytics aggregates used to price the whole universe per request — about
+ * 25 seconds of CPU on 2,900 fixtures, far past a Workers invocation's
+ * allowance, which is where the intermittent 500s came from. Every scan now
+ * prices the matches that are actually in play or about to start; kick-off
+ * sorted, so the board still leads with the nearest kick-offs.
+ */
+export function boardScan(fixtures: Fixture[], upcomingCap = 40): Fixture[] {
+  const live = fixtures.filter((f) => f.status === 'live' || f.status === 'halftime');
+  const upcoming = fixtures
+    .filter((f) => f.status === 'scheduled')
+    .sort((a, b) => +new Date(a.kickoff) - +new Date(b.kickoff))
+    .slice(0, upcomingCap);
+  return [...live, ...upcoming];
+}
+
+/** All value selections currently on the near board, ranked. */
 export function getTopValueBets(limit = 12, fixtures = getFixtures()): (ValueBet & { fixture: Fixture; league: string })[] {
   const out: (ValueBet & { fixture: Fixture; league: string })[] = [];
-  for (const f of fixtures) {
+  for (const f of boardScan(fixtures)) {
     if (f.status === 'finished') continue;
     const p = getPrediction(f);
     const league = LEAGUES.find((l) => l.id === f.leagueId)?.name ?? f.leagueId;
@@ -318,7 +336,7 @@ function buildDashboard() {
   const metrics = getMetrics();
   const valueBets = getTopValueBets(8, fixtures);
   const curve = getBankroll();
-  const predictions = fixtures.filter((f) => f.status !== 'finished').map((f) => ({ fixture: f, prediction: getPrediction(f) }));
+  const predictions = boardScan(fixtures, 40).map((f) => ({ fixture: f, prediction: getPrediction(f) }));
 
   const avgConfidence = predictions.length
     ? predictions.reduce((a, p) => a + p.prediction.confidence, 0) / predictions.length
@@ -388,9 +406,9 @@ function buildDailyBrief() {
   const live = fixtures.filter((f) => f.status === 'live' || f.status === 'halftime');
   const value = getTopValueBets(5, fixtures);
   const upcoming = fixtures.filter((f) => f.status === 'scheduled').slice(0, 5);
+  const nearBoard = boardScan(fixtures, 40);
   const avgConfidence = Math.round(
-    fixtures.filter((f) => f.status !== 'finished').reduce((a, f) => a + getPrediction(f).confidence, 0) /
-      Math.max(1, fixtures.filter((f) => f.status !== 'finished').length)
+    nearBoard.reduce((a, f) => a + getPrediction(f).confidence, 0) / Math.max(1, nearBoard.length)
   );
   return {
     generatedAt: new Date().toISOString(),

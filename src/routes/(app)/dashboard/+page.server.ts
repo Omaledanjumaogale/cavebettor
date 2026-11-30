@@ -1,6 +1,7 @@
 export const prerender = true;
 
 import { getAnalytics, getDailyBrief, getDashboard, getOddsMovers } from '#lib/engine/analytics';
+import { summarisePrediction } from '#lib/engine/predictions';
 import { LEAGUES, MODELS, DATA_SOURCES, TEAM_MAP, LEAGUE_MAP } from '#lib/data/catalog';
 import { awayTeam, fixtureLeague, homeTeam } from '#lib/data/registry';
 import { feedMeta, mergedFixtures, sportCounts } from '#lib/server/feed';
@@ -44,11 +45,11 @@ export const load: PageServerLoad = async () => {
   const curve = dashboard.curve.filter((_, i) => i % 2 === 0);
   const live = dashboard.live.slice(0, 6).map((f) => ({
     fixture: f,
-    prediction: dashboard.predictions.find((p) => p.fixture.id === f.id)!.prediction
+    prediction: summarisePrediction(dashboard.predictions.find((p) => p.fixture.id === f.id)!.prediction)
   }));
   const upcoming = dashboard.upcoming.slice(0, 8).map((f) => ({
     fixture: f,
-    prediction: dashboard.predictions.find((p) => p.fixture.id === f.id)!.prediction
+    prediction: summarisePrediction(dashboard.predictions.find((p) => p.fixture.id === f.id)!.prediction)
   }));
   const valueBets = dashboard.valueBets.map((v) => ({
     ...v,

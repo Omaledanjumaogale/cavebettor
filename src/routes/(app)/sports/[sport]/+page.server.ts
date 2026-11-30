@@ -2,7 +2,7 @@ import { LEAGUE_MAP, SPORT_MAP } from '#lib/data/catalog';
 import { SPORT_DASHBOARDS, SPORT_DASHBOARD_MAP } from '#lib/data/sportDashboards';
 import { awayTeam, fixtureLeague, homeTeam } from '#lib/data/registry';
 import { getFixtures } from '#lib/engine/fixtures';
-import { getPrediction } from '#lib/engine/predictions';
+import { getPredictionSummary } from '#lib/engine/predictions';
 import { round } from '#lib/engine/core';
 import { mergedFixtures } from '#lib/server/feed';
 import { nextUp, sortBySchedule, sortRowsBySchedule } from '#lib/schedule';
@@ -22,7 +22,7 @@ export const load: PageServerLoad = async ({ params }) => {
   // The desk reads as a timetable: the next kick-off first, later ones below.
   const source = sortBySchedule(providerFixtures.length ? providerFixtures : engineFixtures);
 
-  const cardFor = (fixture: (typeof source)[number]) => getPrediction(fixture);
+  const cardFor = (fixture: (typeof source)[number]) => getPredictionSummary(fixture);
 
   const rows = source.map((fixture) => {
     const card = cardFor(fixture);
