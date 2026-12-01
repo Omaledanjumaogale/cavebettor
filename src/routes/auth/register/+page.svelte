@@ -42,6 +42,12 @@
       }}
     >
       <input type="hidden" name="next" value={data.next} />
+      {#if data.ref}
+      <input type="hidden" name="ref" value={data.ref} />
+      <p class="mb-3 rounded-lg border border-emerald/25 bg-emerald/10 px-3 py-2 text-[11.5px] text-emerald">
+        Referred by <strong class="font-mono">{data.ref}</strong> — they earn 25% of every payment you make here.
+      </p>
+      {/if}
 
       <label class="block">
         <span class="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.14em] text-fog-dim">Your name</span>

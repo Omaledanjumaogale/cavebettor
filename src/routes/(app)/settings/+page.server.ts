@@ -1,7 +1,9 @@
 import { env as privateEnv } from '$env/dynamic/private';
+import { referralSummary } from '#lib/server/referrals';
 import type { PageServerLoad } from './$types';
 
-export const load: PageServerLoad = () => ({
+export const load: PageServerLoad = async ({ locals, url }) => ({
+  referrals: locals.user ? await referralSummary(locals.user.email, url.origin) : null,
   keys: {
     apiFootball: Boolean(process.env.API_FOOTBALL_KEY),
     sportsdb: Boolean(process.env.SPORTSDB_KEY),

@@ -15,6 +15,7 @@ import { readCache, writeCache } from "#lib/server/cache";
 import { SUBSCRIPTION_PLANS } from "#lib/data/catalog";
 import type { SubscriptionPlan } from "#lib/types";
 import { walletQuote, walletHold, walletRefund } from "./ewinWallet";
+import { creditReferralCommission } from "./referrals";
 
 export type PlanInterval = "week" | "month";
 
@@ -200,6 +201,20 @@ export async function checkoutWithWallet(input: {
       "ewin-wallet",
       String(quoteId),
     );
+    // Referral compensation: 25% of every naira paid goes to the payer's
+    // referrer, continuously — every charge (weekly or monthly renewal)
+    // credits their earnings wallet automatically. Best-effort: a referral
+    // bookkeeping failure must never fail a paid checkout.
+    try {
+      await creditReferralCommission(
+        input.email,
+        expectedKobo,
+        String(quoteId),
+        plan.id,
+      );
+    } catch {
+      /* referral credit is non-critical path */
+    }
     return {
       ok: true,
       stage: "activated",

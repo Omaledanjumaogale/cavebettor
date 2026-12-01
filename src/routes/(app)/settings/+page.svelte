@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Settings, User, CreditCard, KeyRound, Database, Bell, ShieldCheck, Check, Save, ArrowUpRight, Eye, EyeOff, Sparkles, Lock, AlertTriangle, CircleHelp } from '@lucide/svelte';
+  import { Settings, User, CreditCard, KeyRound, Database, Bell, ShieldCheck, Check, Save, ArrowUpRight, Eye, EyeOff, Sparkles, Lock, AlertTriangle, CircleHelp, Users, Copy, HandCoins } from '@lucide/svelte';
   import SectionHeader from '#lib/components/SectionHeader.svelte';
   import InstallApp from '#lib/components/InstallApp.svelte';
   import { DEMO_USER, SUBSCRIPTION_PLANS, DATA_SOURCES } from '#lib/data/catalog';
@@ -15,7 +15,36 @@
   let profile = $state({ name: DEMO_USER.name, email: DEMO_USER.email, workspace: DEMO_USER.workspace, timezone: DEMO_USER.timezone });
   let prefs = $state({ currency: 'NGN', oddsFormat: 'decimal', staking: 'quarter', minEdge: 2.5, maxStake: 5, notifyValue: true, notifyResults: true, notifyDrift: true, dailyBrief: true });
   let loading = $state(false);
+  let referral = $state(data.referrals as import('#lib/server/referrals').ReferralSummary | null);
+  let referralMessage = $state('');
   let billingMessage = $state('');
+
+  async function copyReferralLink() {
+    if (!referral) return;
+    try {
+      await navigator.clipboard.writeText(referral.link);
+      referralMessage = 'Referral link copied — share it with your downline.';
+    } catch {
+      referralMessage = referral.link;
+    }
+  }
+
+  async function requestReferralPayout() {
+    loading = true;
+    referralMessage = '';
+    try {
+      const res = await fetch('/api/referrals/payout', { method: 'POST' });
+      const body = await res.json();
+      referralMessage = body.message ?? body.error ?? 'Payout request failed.';
+      if (res.ok && referral) referral = { ...referral, balanceKobo: 0 };
+    } catch {
+      referralMessage = 'Could not reach the payout endpoint.';
+    } finally {
+      loading = false;
+    }
+  }
+
+  const koboNgn = (kobo: number) => `₦${(kobo / 100).toLocaleString()}`;
 
   interface WalletStatus {
     walletConfigured: boolean;
@@ -294,6 +323,62 @@
           {/if}
           <p class="mt-3 text-[9.5px] text-fog-dim">Every charge is debited from the wallet in the E-WIN central app at ewinproject.org — no card details are stored here. Cancellation keeps access until the paid period ends.</p>
         </div>
+
+        {#if referral}
+        <div class="panel relative overflow-hidden p-4">
+          <div class="pointer-events-none absolute -left-16 -top-16 h-48 w-48 rounded-full bg-emerald/10 blur-2xl"></div>
+          <div class="relative">
+            <div class="flex items-center gap-2">
+              <Users size={15} class="text-emerald" />
+              <div class="text-[9.5px] font-semibold uppercase tracking-[0.16em] text-emerald">Referrals & earnings</div>
+            </div>
+            <h2 class="display mt-1 text-[19px] font-bold text-white">Earn 25% of every naira your downline pays</h2>
+            <p class="mt-1 text-[11px] text-fog">Share your referral link. Anyone who signs up through it is linked to your user ID for life — every plan payment they make here (₦1,000 weekly, ₦3,000 monthly, every renewal) automatically credits 25% of the amount into your referral wallet below.</p>
+
+            <div class="mt-3 grid gap-2 sm:grid-cols-3">
+              <div class="rounded-xl border border-emerald/20 bg-emerald/[0.05] p-3">
+                <div class="text-[9px] uppercase tracking-[0.14em] text-fog-dim">Wallet balance</div>
+                <div class="display num mt-1 text-[22px] font-bold text-emerald">{koboNgn(referral.balanceKobo)}</div>
+                <div class="mt-0.5 text-[9px] text-fog-dim">Lifetime {koboNgn(referral.lifetimeKobo)} · {referral.ratePct}% rate</div>
+              </div>
+              <div class="rounded-xl border border-white/[0.08] bg-white/[0.03] p-3">
+                <div class="text-[9px] uppercase tracking-[0.14em] text-fog-dim">Your referral code</div>
+                <div class="display mt-1 font-mono text-[18px] font-bold text-white">{referral.code}</div>
+                <div class="mt-0.5 text-[9px] text-fog-dim">linked to your E-WIN user ID</div>
+              </div>
+              <div class="rounded-xl border border-white/[0.08] bg-white/[0.03] p-3">
+                <div class="text-[9px] uppercase tracking-[0.14em] text-fog-dim">Downline</div>
+                <div class="display num mt-1 text-[22px] font-bold text-white">{referral.downlineCount}</div>
+                <div class="mt-0.5 text-[9px] text-fog-dim">members signed up under your code</div>
+              </div>
+            </div>
+
+            <div class="mt-3 flex flex-wrap items-center gap-2">
+              <button onclick={copyReferralLink} class="btn btn-ghost !py-2 text-[10.5px]"><Copy size={13} /> Copy referral link</button>
+              <button onclick={requestReferralPayout} class="btn btn-primary !py-2 text-[10.5px]" disabled={loading || referral.balanceKobo <= 0}><HandCoins size={13} /> Pay out to E-WIN wallet</button>
+              <span class="text-[9.5px] text-fog-dim">minimum payout ₦1,000 · paid into the E-WIN central wallet</span>
+            </div>
+
+            {#if referralMessage}<div class="mt-2 rounded-lg border border-emerald/20 bg-emerald/[0.06] px-3 py-2 text-[10.5px] text-emerald break-all">{referralMessage}</div>{/if}
+
+            {#if referral.entries.length}
+            <div class="mt-3">
+              <div class="text-[9px] uppercase tracking-[0.14em] text-fog-dim">Recent earnings</div>
+              <div class="mt-1.5 space-y-1">
+                {#each referral.entries as entry (entry.receipt)}
+                  <div class="flex items-center justify-between rounded-lg border border-white/[0.05] bg-black/15 px-2.5 py-1.5">
+                    <div class="text-[10.5px] text-fog">{formatDate(entry.at)} · 25% of a downline payment{entry.planId ? ` (${entry.planId})` : ''}</div>
+                    <div class="num text-[11.5px] font-bold text-emerald">+{koboNgn(entry.amountKobo)}</div>
+                  </div>
+                {/each}
+              </div>
+            </div>
+            {:else}
+            <p class="mt-3 text-[9.5px] text-fog-dim">No earnings yet — your first downline payment will land here automatically.</p>
+            {/if}
+          </div>
+        </div>
+        {/if}
 
         <div class="panel p-4">
           <SectionHeader title="What your subscription unlocks" description="Every feature in the workspace" eyebrow="Included" />
