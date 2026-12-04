@@ -58,7 +58,10 @@
   }
   let me = $state<MeViewer | null>(null);
 
-  const viewerRole = $derived(String(me?.role ?? user?.role ?? DEMO_USER.role));
+  // Anonymous visitors (and every static shell before /api/me hydrates) must
+  // never be shown the demo identity — it reads as a real signed-in account.
+  const viewerRole = $derived(String(me?.role ?? user?.role ?? 'viewer'));
+  const signedIn = $derived(Boolean(me ?? user));
   // The console belongs to the super admin alone — no delegated admin roles.
   const canAdmin = $derived(viewerRole === 'super_admin');
 
@@ -192,10 +195,19 @@
     nav.flatMap((g) => g.items).find((i) => active(i.href))?.label ?? 'Overview'
   );
   const viewer = $derived.by(() => {
-    const base = me ?? user ?? DEMO_USER;
+    const base = me ?? user;
+    if (base) {
+      return {
+        ...base,
+        workspace: (base as { workspace?: string }).workspace ?? DEMO_USER.workspace
+      };
+    }
     return {
-      ...base,
-      workspace: (base as { workspace?: string }).workspace ?? DEMO_USER.workspace
+      name: 'Guest',
+      email: 'Sign in to personalise your board',
+      avatar: '?',
+      role: 'viewer' as const,
+      workspace: 'CaveBettor'
     };
   });
   const plan = $derived.by(() => {
@@ -207,7 +219,7 @@
         interval: me.planInterval ?? 'month'
       };
     }
-    return DEMO_USER.plan;
+    return { id: 'starter', name: 'Free board', priceNgn: 0, interval: 'month' };
   });
 
   const mobileItems = $derived(
@@ -292,11 +304,15 @@
     <div class="mx-3 mb-3 shrink-0 rounded-xl border border-lime/15 bg-gradient-to-br from-lime/[0.09] to-transparent p-3">
       <div class="flex items-center justify-between">
         <span class="text-[9.5px] font-semibold uppercase tracking-[0.16em] text-lime/80">Current plan</span>
-        <span class="chip chip-lime !px-1.5 !py-0 !text-[9px]">Active</span>
+        {#if signedIn}<span class="chip chip-lime !px-1.5 !py-0 !text-[9px]">Active</span>{:else}<span class="chip !px-1.5 !py-0 !text-[9px]">Free</span>{/if}
       </div>
       <div class="mt-1.5 text-[12.5px] font-semibold text-white">{plan.name}</div>
-      <div class="num mt-0.5 text-[11px] text-fog">₦{plan.priceNgn.toLocaleString('en-NG')} / {plan.interval === 'week' ? 'week' : 'month'}</div>
-      <a href="/pricing" class="mt-2.5 flex items-center gap-1 text-[10.5px] font-semibold text-lime hover:underline">Manage plan <ArrowUpRight size={11} /></a>
+      {#if plan.priceNgn > 0}
+        <div class="num mt-0.5 text-[11px] text-fog">₦{plan.priceNgn.toLocaleString('en-NG')} / {plan.interval === 'week' ? 'week' : 'month'}</div>
+      {:else}
+        <div class="mt-0.5 text-[11px] text-fog">From ₦1,000 / week</div>
+      {/if}
+      <a href={signedIn ? '/settings' : '/pricing'} class="mt-2.5 flex items-center gap-1 text-[10.5px] font-semibold text-lime hover:underline">{signedIn ? 'Manage plan' : 'See plans'} <ArrowUpRight size={11} /></a>
     </div>
 
     <div class="flex shrink-0 items-center gap-2.5 border-t border-white/[0.07] px-4 py-3">
@@ -305,8 +321,12 @@
         <div class="truncate text-[11.5px] font-semibold text-white">{viewer.name}</div>
         <div class="truncate text-[9.5px] text-fog-dim">{viewer.email}</div>
       </div>
-      <a href="/settings" class="btn-icon !h-7 !w-7" aria-label="Account settings"><Settings size={13} /></a>
-      <a href="/auth/logout" class="btn-icon !h-7 !w-7" aria-label="Sign out" title="Sign out"><LogOut size={13} /></a>
+      {#if signedIn}
+        <a href="/settings" class="btn-icon !h-7 !w-7" aria-label="Account settings"><Settings size={13} /></a>
+        <a href="/auth/logout" class="btn-icon !h-7 !w-7" aria-label="Sign out" title="Sign out"><LogOut size={13} /></a>
+      {:else}
+        <a href="/auth/login" class="btn btn-ghost !py-1.5 !text-[10px]" aria-label="Sign in">Sign in</a>
+      {/if}
     </div>
   </aside>
 

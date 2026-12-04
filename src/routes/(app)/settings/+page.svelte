@@ -12,7 +12,9 @@
   let saved = $state('');
   let showKeys = $state(false);
   let keys = $state<Record<string, string>>({});
-  let profile = $state({ name: DEMO_USER.name, email: DEMO_USER.email, workspace: DEMO_USER.workspace, timezone: DEMO_USER.timezone });
+  // Not the demo identity: the signed-in viewer is fetched on mount so a
+  // second member never sees a pre-filled profile belonging to someone else.
+  let profile = $state({ name: '', email: '', workspace: DEMO_USER.workspace, timezone: DEMO_USER.timezone });
   let prefs = $state({ currency: 'NGN', oddsFormat: 'decimal', staking: 'quarter', minEdge: 2.5, maxStake: 5, notifyValue: true, notifyResults: true, notifyDrift: true, dailyBrief: true });
   let loading = $state(false);
   let referral = $state(data.referrals as import('#lib/server/referrals').ReferralSummary | null);
@@ -132,7 +134,7 @@
     { id: 'paystack', label: 'Paystack', env: 'PAYSTACK_SECRET_KEY', configured: data.keys.paystack, hint: 'NGN subscription checkout' }
   ]);
 
-  onMount(() => {
+  onMount(async () => {
     try {
       const raw = localStorage.getItem('cavebettor.prefs');
       if (raw) prefs = { ...prefs, ...JSON.parse(raw) };
@@ -142,6 +144,21 @@
       if (k) keys = JSON.parse(k);
     } catch {
       /* ignore */
+    }
+    // The account identity always comes from the server session.
+    try {
+      const res = await fetch('/api/me');
+      const body = await res.json();
+      if (body?.signedIn && body.viewer) {
+        profile = {
+          name: body.viewer.name ?? '',
+          email: body.viewer.email ?? '',
+          workspace: profile.workspace || DEMO_USER.workspace,
+          timezone: profile.timezone || DEMO_USER.timezone
+        };
+      }
+    } catch {
+      /* offline — the empty form is harmless */
     }
     refreshWallet();
   });
