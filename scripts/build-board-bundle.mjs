@@ -59,6 +59,12 @@ const started = performance.now();
 const rows = [];
 for (const fixture of playable) {
   try {
+    // Attach the exact team/league records from the snapshot dictionary —
+    // compact fixtures carry only ids, so without this the chunk rows could
+    // not resolve names at read time and the boards rendered identifiers.
+    fixture.homeTeam = raw.teams?.[fixture.homeId] ?? fixture.homeTeam;
+    fixture.awayTeam = raw.teams?.[fixture.awayId] ?? fixture.awayTeam;
+    fixture.league = raw.leagues?.[fixture.leagueId] ?? fixture.league;
     const prediction = summarisePrediction(getPredictionSummary(fixture));
     rows.push({ fixture, prediction });
   } catch (error) {
@@ -77,6 +83,11 @@ for (let i = 0; i < rows.length; i += CHUNK_SIZE) {
     if (f.homeTeam) teams[f.homeTeam.id] = f.homeTeam;
     if (f.awayTeam) teams[f.awayTeam.id] = f.awayTeam;
     if (f.league) leagues[f.league.id] = f.league;
+    // Nameless records must never ship: resolve from the snapshot dictionary
+    // (already attached above) and fail loudly in the log otherwise.
+    if (!f.homeTeam || !f.awayTeam || !f.league) {
+      log(`  WARNING ${f.id}: unresolved team/league records (home=${!!f.homeTeam}, away=${!!f.awayTeam}, league=${!!f.league})`);
+    }
     row.fixture = {
       id: f.id,
       sport: f.sport,

@@ -1,10 +1,11 @@
 import { building } from '$app/environment';
 import { SPORTS } from '#lib/data/catalog';
 import { awayTeam, fixtureLeague, homeTeam, resolveTeam } from '#lib/data/registry';
-import { getPredictionSummary } from '#lib/engine/predictions';
-import { readBoardPredictions } from '#lib/server/board';
+import { getPredictionSummary, type PredictionSummary } from '#lib/engine/predictions';
+import { boardBundleReady, readBoardSlice, readBoardPredictions } from '#lib/server/board';
 import { round } from '#lib/engine/core';
 import { pageFixtureUniverse } from '#lib/server/feed';
+import type { Fixture } from '#lib/types';
 import type { PageServerLoad } from './$types';
 
 /** The board changes slowly; keep one copy per isolate so repeat views are instant. */
@@ -24,30 +25,43 @@ export const load: PageServerLoad = async ({ url }) => {
   const memoKey = `${sport}|${sort}|${mode}|${params.get('page') ?? '1'}`;
   const memo = boardMemo.get(memoKey);
   if (memo && Date.now() - memo.at < BOARD_MEMO_MS) return memo.payload;
-  const universe = await pageFixtureUniverse();
-  const now = Date.now();
-  // Every fixture inside the published horizon is priced. There is no sample
-  // of 32: the board exists to project the whole schedule, and a fixture that
-  // is omitted here simply never appears for the punter.
-  const horizon = now + 3 * 86_400_000;
+
   // Bounded board: a cold request prices at most the nearest fixtures so a
   // Workers invocation stays inside its CPU allowance. Kick-off sorted, so
   // the board still leads with the matches about to be played.
   const BOARD_CAP = 120;
-  const fixtures = universe.fixtures
-    .filter((fixture) => fixture.status !== 'finished' && +new Date(fixture.kickoff) <= horizon)
-    .sort((a, b) => +new Date(a.kickoff) - +new Date(b.kickoff))
-    .slice(0, BOARD_CAP);
-  const cardFor = (fixture: (typeof fixtures)[number]) => getPredictionSummary(fixture);
 
-  // One or two bundle chunk reads answer the whole slice's predictions.
-  const precomputed = await readBoardPredictions(fixtures.map((f) => f.id));
-  const predict = (fixture: (typeof fixtures)[number]) => precomputed.get(fixture.id) ?? cardFor(fixture);
+  // Fast path: the CI bundle already prices every playable fixture — one or
+  // two chunk reads answer the whole board without parsing the 3 MB feed or
+  // pricing fixtures in-request (the cold-isolate 503 source).
+  const bundleSlice = !building ? await (async () => {
+    const manifest = await boardBundleReady();
+    return manifest ? readBoardSlice(1, BOARD_CAP) : null;
+  })() : null;
+
+  let rows: { fixture: Fixture; prediction: PredictionSummary }[];
+  if (bundleSlice) {
+    rows = bundleSlice.rows;
+  } else {
+    const universe = await pageFixtureUniverse();
+    const now = Date.now();
+    // Every fixture inside the published horizon is priced. There is no sample
+    // of 32: the board exists to project the whole schedule, and a fixture that
+    // is omitted here simply never appears for the punter.
+    const horizon = now + 3 * 86_400_000;
+    const fixtures = universe.fixtures
+      .filter((fixture) => fixture.status !== 'finished' && +new Date(fixture.kickoff) <= horizon)
+      .sort((a, b) => +new Date(a.kickoff) - +new Date(b.kickoff))
+      .slice(0, BOARD_CAP);
+    // One or two bundle chunk reads answer the whole slice's predictions.
+    const precomputed = await readBoardPredictions(fixtures.map((f) => f.id));
+    rows = fixtures.map((fixture) => ({ fixture, prediction: precomputed.get(fixture.id) ?? getPredictionSummary(fixture) }));
+  }
+  const cardFor = (fixture: Fixture) => rows.find((row) => row.fixture.id === fixture.id)?.prediction ?? getPredictionSummary(fixture);
 
   const bets: any[] = [];
-  for (const fixture of fixtures) {
+  for (const { fixture, prediction } of rows) {
     if (sport !== 'all' && fixture.sport !== sport) continue;
-    const prediction = predict(fixture);
     const league = fixtureLeague(fixture);
     const common = {
       fixtureId: fixture.id,
@@ -159,19 +173,22 @@ export const load: PageServerLoad = async ({ url }) => {
       exposure: bets.reduce((a, b) => a + b.stakeNgn, 0),
       fixtures: uniqueFixtures.size
     },
-    noValue: mode === 'value' ? fixtures
-      .filter((f) => f.status === 'scheduled' && cardFor(f).valueBets.length === 0)
+    noValue: mode === 'value' ? rows
+      .filter((row) => row.fixture.status === 'scheduled' && row.prediction.valueBets.length === 0)
       .slice(0, 6)
-      .map((f) => ({
+      .map((row) => {
+        const f = row.fixture;
+        return {
         fixtureId: f.id,
         kickoff: f.kickoff,
         sport: f.sport,
         league: fixtureLeague(f).name,
         home: resolveTeam(f.homeId, f.leagueId).name,
         away: resolveTeam(f.awayId, f.leagueId).name,
-        confidence: cardFor(f).confidence,
-        pick: cardFor(f).recommended
-      })) : []
+        confidence: row.prediction.confidence,
+        pick: row.prediction.recommended
+        };
+      }) : []
   };
 
   boardMemo.set(memoKey, { at: Date.now(), payload });
