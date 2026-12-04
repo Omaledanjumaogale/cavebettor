@@ -28,24 +28,14 @@ run_worker_first = [
   "/live/__data.json",
   "/odds",
   "/odds/__data.json",
-  "/models",
-  "/models/__data.json",
-  "/scrapers",
-  "/scrapers/__data.json",
-  "/analytics",
-  "/analytics/__data.json",
   "/paper",
   "/paper/__data.json",
-  "/workspace",
-  "/workspace/__data.json",
-  "/sports",
   "/betslip",
   "/betslip/__data.json",
   "/settings",
   "/settings/__data.json",
   "/fixtures/*",
   "/teams/*",
-  "/sports/*"
 ]
 
 [vars]

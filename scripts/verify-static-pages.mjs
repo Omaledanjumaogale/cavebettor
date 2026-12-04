@@ -19,7 +19,13 @@ const output = path.join(root, '.svelte-kit/cloudflare');
 const STATIC_PAGES = [
   { path: '/', file: 'index.html' },
   { path: '/pricing', file: 'pricing.html' },
-  { path: '/offline', file: 'offline.html' }
+  { path: '/offline', file: 'offline.html' },
+  { path: '/sports', file: 'sports.html' },
+  { path: '/sports/football', file: 'sports/football.html' },
+  { path: '/models', file: 'models.html' },
+  { path: '/scrapers', file: 'scrapers.html' },
+  { path: '/analytics', file: 'analytics.html' },
+  { path: '/workspace', file: 'workspace.html' }
 ];
 
 const DYNAMIC_ROUTES = [

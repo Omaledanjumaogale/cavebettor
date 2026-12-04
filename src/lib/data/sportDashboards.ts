@@ -21,6 +21,19 @@ export interface SportDashboardDef {
   tagline: string;
   /** Competitions covered by this dashboard. */
   leagueIds: string[];
+  /**
+   * Provider feed league ids the desk's headline competitions map to
+   * (e.g. football-39 = Premier League). Provider fixtures never carry the
+   * catalogue ids above, so desks that read the provider feed must list the
+   * real ids here — otherwise the desk falls back to engine placeholders.
+   */
+  providerLeagueIds?: string[];
+  /**
+   * When the headline competitions are quiet, the desk still shows the real
+   * provider slate filtered by these league-id substrings (NBA desk: only
+   * NBA-named leagues, never EuroLeague). Empty = the whole provider sport.
+   */
+  providerFallbackMatch?: string[];
   /** Provider host family used for collection. */
   providerHost: string;
   /** Engine identity shown on the dashboard. */
@@ -48,6 +61,19 @@ export const SPORT_DASHBOARDS: SportDashboardDef[] = [
     accent: '#c9ff4d',
     tagline: 'Dixon–Coles goal models, market-anchored edges and Asian handicap settlement.',
     leagueIds: ['epl', 'laliga', 'seriea', 'bundesliga', 'ligue1', 'ucl', 'npfl', 'championship', 'eredivisie', 'saudi'],
+    providerLeagueIds: [
+      'football-39', // Premier League
+      'football-140', // LaLiga
+      'football-135', // Serie A
+      'football-78', // Bundesliga
+      'football-61', // Ligue 1
+      'football-2', // Champions League
+      'football-3', // Europa League
+      'football-88', // Eredivisie
+      'football-307', // Saudi Pro League
+      'football-129', // Nigeria Professional Football League
+      'football-40' // Championship
+    ],
     providerHost: 'v3.football.api-sports.io',
     engine: {
       name: 'Dixon–Coles bivariate Poisson + CaveBoost GBM',
@@ -100,6 +126,7 @@ export const SPORT_DASHBOARDS: SportDashboardDef[] = [
   {
     id: 'basketball',
     sport: 'basketball',
+    providerLeagueIds: ['basketball-12', 'basketball-120', 'basketball-132', 'basketball-155', 'basketball-134'],
     name: 'Basketball',
     icon: '🏀',
     accent: '#ff9f45',
@@ -153,6 +180,8 @@ export const SPORT_DASHBOARDS: SportDashboardDef[] = [
   {
     id: 'nba',
     sport: 'basketball',
+    providerLeagueIds: ['nba-nba', 'nba'],
+    providerFallbackMatch: ['nba'],
     name: 'NBA',
     icon: '🏀',
     accent: '#ff7a45',
@@ -206,6 +235,7 @@ export const SPORT_DASHBOARDS: SportDashboardDef[] = [
   {
     id: 'icehockey',
     sport: 'icehockey',
+    providerLeagueIds: ['nhl', 'icehockey-57', 'icehockey-58', 'icehockey-59', 'icehockey-60'],
     name: 'Ice Hockey',
     icon: '🏒',
     accent: '#a8b6ff',
@@ -259,6 +289,7 @@ export const SPORT_DASHBOARDS: SportDashboardDef[] = [
   {
     id: 'baseball',
     sport: 'baseball',
+    providerLeagueIds: ['baseball-1', 'baseball-2', 'baseball-3', 'baseball-5'],
     name: 'Baseball',
     icon: '⚾',
     accent: '#ff7d9c',
@@ -370,4 +401,38 @@ export const SPORT_DASHBOARD_MAP = Object.fromEntries(
 
 export function sportDashboard(id: string): SportDashboardDef | undefined {
   return SPORT_DASHBOARD_MAP[id];
+}
+
+/**
+ * Does a provider feed fixture belong on this desk?
+ *
+ * Provider fixtures carry provider league ids (football-39, nba-nba, …),
+ * never the catalogue ids in `leagueIds`, so desks match on the provider ids
+ * they actually collect. Used before the sport-wide widening fallback in the
+ * page loaders, which guarantees a desk never renders engine placeholders
+ * while the provider feed holds real fixtures for the sport.
+ */
+export function deskProviderMatch(
+  def: SportDashboardDef,
+  fixture: { sport: string; leagueId: string },
+): boolean {
+  if (def.providerLeagueIds?.includes(fixture.leagueId)) return true;
+  if (def.providerFallbackMatch?.some((needle) => fixture.leagueId.toLowerCase().includes(needle))) return true;
+  return false;
+}
+
+/**
+ * The real fixture slate for a sport desk: the desk's headline competitions
+ * first, widened to the whole provider sport when they are quiet. Engine
+ * catalogue fixtures are only used when the provider feed has nothing for
+ * the sport at all (e.g. tennis).
+ */
+export function deskFixtureSlate<T extends { sport: string; leagueId: string }>(
+  def: SportDashboardDef,
+  feedFixtures: T[],
+): T[] {
+  const headline = feedFixtures.filter((f) => deskProviderMatch(def, f));
+  if (headline.length >= 6) return headline;
+  const sportWide = feedFixtures.filter((f) => f.sport === def.sport);
+  return sportWide.length >= headline.length ? sportWide : headline;
 }

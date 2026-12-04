@@ -1,5 +1,6 @@
-import { LEAGUE_MAP, SPORT_MAP } from '#lib/data/catalog';
-import { SPORT_DASHBOARDS, SPORT_DASHBOARD_MAP } from '#lib/data/sportDashboards';
+export const prerender = true;
+import { SPORT_MAP } from '#lib/data/catalog';
+import { SPORT_DASHBOARDS, SPORT_DASHBOARD_MAP, deskFixtureSlate } from '#lib/data/sportDashboards';
 import { awayTeam, fixtureLeague, homeTeam } from '#lib/data/registry';
 import { getFixtures } from '#lib/engine/fixtures';
 import { getPredictionSummary } from '#lib/engine/predictions';
@@ -8,7 +9,10 @@ import { round } from '#lib/engine/core';
 import { mergedFixtures } from '#lib/server/feed';
 import { nextUp, sortBySchedule, sortRowsBySchedule } from '#lib/schedule';
 import { error } from '@sveltejs/kit';
-import type { PageServerLoad } from './$types';
+import type { EntryGenerator, PageServerLoad } from './$types';
+
+export const entries: EntryGenerator = () =>
+  SPORT_DASHBOARDS.map((def) => ({ sport: def.id }));
 
 export const load: PageServerLoad = async ({ params }) => {
   const def = SPORT_DASHBOARD_MAP[params.sport];
@@ -16,9 +20,11 @@ export const load: PageServerLoad = async ({ params }) => {
 
   const feed = await mergedFixtures();
 
-  // The provider feed wins when it carries the sport's competitions; the local
-  // engine covers everything else. Both never cost a paid request here.
-  const providerFixtures = feed.fixtures.filter((f) => def.leagueIds.includes(f.leagueId));
+  // Real provider slate for this desk (headline competitions, widened to the
+  // whole provider sport when they are quiet). The local engine catalogue is
+  // only used when the feed has nothing for the sport at all — a desk must
+  // never show placeholder fixtures while real ones are collected.
+  const providerFixtures = deskFixtureSlate(def, feed.fixtures);
   const engineFixtures = getFixtures().filter((f) => def.leagueIds.includes(f.leagueId));
   // The desk reads as a timetable: the next kick-off first, later ones below.
   const source = sortBySchedule(providerFixtures.length ? providerFixtures : engineFixtures);
@@ -84,17 +90,18 @@ export const load: PageServerLoad = async ({ params }) => {
   const bestEdge = valueRows.length ? Math.max(...valueRows.map((b) => b.edge)) : 0;
   const liveCount = rows.filter((r) => r.fixture.status === 'live' || r.fixture.status === 'halftime').length;
 
-  const byLeague = def.leagueIds
-    .map((id) => {
-      const league = LEAGUE_MAP[id];
-      const leagueRows = rows.filter((r) => r.fixture.leagueId === id);
+  // Group by the leagues that actually appear on the slate (provider ids
+  // resolve to real competitions through the feed's league dictionary).
+  const byLeague = [...new Map(rows.map((r) => [r.league.id, r.league])).values()]
+    .map((league) => {
+      const leagueRows = rows.filter((r) => r.league.id === league.id);
       const leagueValue = valueRows.filter((b) => b.fixtureId && leagueRows.some((r) => r.fixture.id === b.fixtureId));
       return {
-        id,
-        name: league?.name ?? id,
-        shortName: league?.shortName ?? id,
-        colour: league?.colour ?? '#35e7a1',
-        country: league?.country ?? '',
+        id: league.id,
+        name: league.name,
+        shortName: league.shortName,
+        colour: league.colour,
+        country: fixtureLeague(leagueRows[0].fixture).country ?? '',
         fixtures: leagueRows.length,
         live: leagueRows.filter((r) => r.fixture.status === 'live' || r.fixture.status === 'halftime').length,
         value: leagueValue.length,
@@ -103,6 +110,8 @@ export const load: PageServerLoad = async ({ params }) => {
           : 0
       };
     })
+    .sort((a, b) => b.fixtures - a.fixtures || a.name.localeCompare(b.name))
+    .slice(0, 14)
     .filter((l) => l.fixtures > 0 || l.value > 0);
 
   // Sport-appropriate stat board: the engine's own analysis metrics.

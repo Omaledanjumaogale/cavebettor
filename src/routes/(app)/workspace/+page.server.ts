@@ -1,3 +1,4 @@
+export const prerender = true;
 import { ARCHITECTURE_LAYERS, HARMONISATION, SPORT_MARKETS } from '#lib/data/harmonisation';
 import type { PageServerLoad } from './$types';
 
