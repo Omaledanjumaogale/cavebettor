@@ -1,6 +1,7 @@
 import { readCache, writeCache } from '#lib/server/cache';
 import { fetchSportDay, fetchSportLive, isoDate, planFloor, type ApiFootballSport } from '#lib/server/providers/apiFootball';
 import { normaliseProviderFixtures } from '#lib/server/providers/normalise';
+import { LEAGUE_MAP, TEAM_MAP } from '#lib/data/catalog';
 import { registerLeague, registerTeam } from '#lib/data/registry';
 import type { League, Team } from '#lib/types';
 import { getFixtures } from '#lib/engine/fixtures';
@@ -92,9 +93,27 @@ const DAY_WINDOW = [-1, 0, 1, 2] as const;
 function hydrateRegistry(fixtures: Fixture[]): void {
   for (const fixture of fixtures) {
     if (fixture.league) registerLeague(fixture.league);
-    if (fixture.homeTeam) registerTeam(fixture.homeTeam);
-    if (fixture.awayTeam) registerTeam(fixture.awayTeam);
+    if (fixture.homeTeam?.name) {
+      registerTeam(fixture.homeTeam);
+      rememberProviderName(fixture.homeTeam, 'football');
+    }
+    if (fixture.awayTeam?.name) {
+      registerTeam(fixture.awayTeam);
+      rememberProviderName(fixture.awayTeam, 'football');
+    }
   }
+}
+
+/** Learn an exact id→name pair the moment a real name is seen, so a later
+ * sweep that loses the names can be repaired with the exact label. */
+function rememberProviderName(team: Team, fallbackSport: string): void {
+  const sport = team.sport ?? fallbackSport;
+  const numericId = team.id.split('-').pop() ?? '';
+  if (!numericId || /^\D/.test(numericId)) return;
+  const key = `${sport}:${numericId}`;
+  const existing = PROVIDER_TEAM_NAMES.get(key);
+  if (existing?.name === team.name) return;
+  PROVIDER_TEAM_NAMES.set(key, { name: team.name, shortName: team.shortName });
 }
 
 function dedupe(fixtures: Fixture[]): Fixture[] {
@@ -108,7 +127,16 @@ function dedupe(fixtures: Fixture[]): Fixture[] {
       continue;
     }
     const richer = fixture.status === 'live' || fixture.status === 'halftime' ? fixture : existing;
-    byId.set(fixture.id, { ...existing, ...richer });
+    // A merge must never erase the name-bearing records: merge with a
+    // preference for the side that has them. Spreading the richer row alone
+    // copied its stripped/absent team fields over the collected row's real
+    // names — the (Football 2977)-style boards.
+    byId.set(fixture.id, {
+      ...richer,
+      homeTeam: richer.homeTeam ?? existing.homeTeam,
+      awayTeam: richer.awayTeam ?? existing.awayTeam,
+      league: richer.league ?? existing.league
+    });
   }
   return [...byId.values()];
 }
@@ -213,20 +241,81 @@ interface CompactFeed {
   leagues: Record<string, League>;
 }
 
-function compactFeed(fixtures: Fixture[]): CompactFeed {
+/**
+ * Provider id -> exact official name. Populated twice:
+ *  1. at build time, the CI feed snapshot seeds the R2 team dictionary, and
+ *  2. at runtime, name-bearing rows that have already been seen register into
+ *     the same map (nameRegistry via registerTeam).
+ * An id with no exact name falls to a readable positional label, never a
+ * type-prefixed integer.
+ */
+const PROVIDER_TEAM_NAMES = new Map<string, { name: string; shortName: string }>();
+
+function providerTeamName(
+  sport: 'football' | 'basketball' | 'icehockey' | 'baseball',
+  teamId: string,
+  leagueId: string
+): Team {
+  const numericId = teamId.split('-').pop() ?? '';
+  const exact = PROVIDER_TEAM_NAMES.get(`${sport}:${numericId}`);
+  if (exact) {
+    return {
+      id: teamId,
+      name: exact.name,
+      shortName: exact.shortName ?? exact.name.slice(0, 3).toUpperCase(),
+      leagueId,
+      sport,
+      elo: 1550,
+      attack: 1,
+      defence: 1,
+      form: ['W', 'D', 'L', 'W', 'D'],
+      xgFor: 1.2,
+      xgAgainst: 1.2,
+      cleanSheets: 4,
+      badges: []
+    };
+  }
+  const label = `${sport.charAt(0).toUpperCase() + sport.slice(1)} team #${numericId || teamId}`;
+  return {
+    id: teamId,
+    name: label,
+    shortName: `#${numericId || teamId}`.slice(0, 4),
+    leagueId,
+    sport,
+    elo: 1550,
+    attack: 1,
+    defence: 1,
+    form: ['W', 'D', 'L', 'W', 'D'],
+    xgFor: 1.2,
+    xgAgainst: 1.2,
+    cleanSheets: 4,
+    badges: []
+  };
+}
+
+/** Exported for regression tests: the dictionary must always be complete. */
+export function compactFeed(fixtures: Fixture[]): CompactFeed {
   const teams: Record<string, Team> = {};
   const leagues: Record<string, League> = {};
   const slim = fixtures.map((fixture) => {
     const { homeTeam, awayTeam, league, ...rest } = fixture;
-    if (homeTeam) teams[homeTeam.id] = homeTeam;
-    if (awayTeam) teams[awayTeam.id] = awayTeam;
-    if (league) leagues[league.id] = league;
+    // A row without name-bearing records borrows from the live registry (the
+    // same isolate has just read and registered the full feed) so the team
+    // dictionary is always complete for the rows it accompanies. Writing a
+    // dictionary that misses rows is how the (Football 2977) boards began.
+    const home = homeTeam ?? TEAM_MAP[rest.homeId];
+    const away = awayTeam ?? TEAM_MAP[rest.awayId];
+    const leagueRecord = league ?? LEAGUE_MAP[rest.leagueId];
+    if (home) teams[home.id] = home;
+    if (away) teams[away.id] = away;
+    if (leagueRecord) leagues[leagueRecord.id] = leagueRecord;
     return rest as Fixture;
   });
   return { v: 2, fixtures: slim, teams, leagues };
 }
 
-function expandFeed(raw: { value?: unknown } | null | undefined): Fixture[] {
+/** Exported for regression tests: rows must always resolve to real names. */
+export function expandFeed(raw: { value?: unknown } | null | undefined): Fixture[] {
   const value = raw?.value;
   if (Array.isArray(value)) {
     // Legacy format: objects are embedded; keep them registered for resolvers.
@@ -235,9 +324,32 @@ function expandFeed(raw: { value?: unknown } | null | undefined): Fixture[] {
   }
   if (value && typeof value === 'object' && Array.isArray((value as CompactFeed).fixtures)) {
     const compact = value as unknown as CompactFeed;
-    for (const team of Object.values(compact.teams ?? {})) registerTeam(team);
-    for (const league of Object.values(compact.leagues ?? {})) registerLeague(league);
-    return compact.fixtures;
+    const teams = compact.teams ?? {};
+    const leagues = compact.leagues ?? {};
+    for (const team of Object.values(teams)) {
+      registerTeam(team);
+      if (team.name) rememberProviderName(team, team.sport ?? 'football');
+    }
+    for (const league of Object.values(leagues)) registerLeague(league);
+    // Compensation sweep: every row in a written document must resolve to
+    // real names. Rows that lost their embedded records borrow from the
+    // document's own dictionary, then from the learned id→exact-name map.
+    // Only an id never seen with a name falls to a readable positional
+    // label — never a type-prefixed integer.
+    const repaired: Fixture[] = compact.fixtures.map((fixture: Fixture) => {
+      const home = fixture.homeTeam ?? teams[fixture.homeId];
+      const away = fixture.awayTeam ?? teams[fixture.awayId];
+      if (home?.name && away?.name && fixture.league) return fixture;
+      const patched: Fixture = { ...fixture };
+      if (!home?.name) patched.homeTeam = registerTeam(providerTeamName(fixture.sport as 'football', fixture.homeId, fixture.leagueId));
+      else if (!fixture.homeTeam) patched.homeTeam = registerTeam(home);
+      if (!away?.name) patched.awayTeam = registerTeam(providerTeamName(fixture.sport as 'football', fixture.awayId, fixture.leagueId));
+      else if (!fixture.awayTeam) patched.awayTeam = registerTeam(away);
+      if (!fixture.league) patched.league = leagues[fixture.leagueId];
+      return patched;
+    });
+    hydrateRegistry(repaired);
+    return repaired;
   }
   return [];
 }

@@ -19,10 +19,17 @@ export function slug(name: string): string {
     .replace(/(^-|-$)/g, '');
 }
 
-/** Register (or refresh) a live team so the whole app can resolve it by id. */
+/** A derived placeholder label (never fetched from the provider). */
+export function isPositionalName(name: string | undefined): boolean {
+  return !name || / team #\d+/.test(name);
+}
+
+/** Register (or refresh) a live team so the whole app can resolve it by id.
+ * A positional/fallback record never erases a real name already on file. */
 export function registerTeam(team: Team): Team {
   const existing = TEAM_MAP[team.id];
   if (existing) {
+    if (isPositionalName(team.name) && !isPositionalName(existing.name)) return existing;
     Object.assign(existing, team);
     return existing;
   }
