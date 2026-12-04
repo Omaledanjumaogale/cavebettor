@@ -106,7 +106,18 @@ export async function readBoardSlice(page: number, pageSize: number): Promise<{ 
   for (const index of [...chunkIndexes].sort((a, b) => a - b)) {
     const chunk = await readChunk(index);
     if (!chunk) return null;
-    rows.push(...chunk.rows);
+    // Attach the chunk's exact team/league records to every row. The stored
+    // rows carry ids only; without this the payload reaching the browser
+    // cannot resolve names after hydration and the fixture universe renders
+    // identifier placeholders ("Football 1751") even though the server had
+    // the real names.
+    for (const row of chunk.rows) {
+      const fixture = row.fixture;
+      if (!fixture.homeTeam) fixture.homeTeam = chunk.teams[fixture.homeId];
+      if (!fixture.awayTeam) fixture.awayTeam = chunk.teams[fixture.awayId];
+      if (!fixture.league) fixture.league = chunk.leagues[fixture.leagueId];
+      rows.push(row);
+    }
   }
   // Align with the requested slice.
   const base = firstChunk * 100;
