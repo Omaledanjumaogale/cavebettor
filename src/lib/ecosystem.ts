@@ -33,7 +33,8 @@ export const ECOSYSTEM = {
     'deep-links',
     'market-intelligence',
     'progressive-scores',
-    'settlement-archive'
+    'settlement-archive',
+    'gurubot-analyst'
   ],
   /** Routes the hub may deep-link into. */
   deepLinks: [

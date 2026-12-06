@@ -31,7 +31,7 @@ export const GET: RequestHandler = async ({ locals }) => {
     avatar: user.avatar,
     role: user.role,
     provider: user.provider,
-    workspace: 'Lagos Value Desk',
+    workspace: 'CaveBettor',
     planName: subscription?.planName ?? plan.name,
     planId: subscription?.planId ?? plan.id,
     planPriceNgn: subscription?.priceNgn ?? plan.priceNgn,

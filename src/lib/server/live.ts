@@ -5,14 +5,13 @@ import { buildSnapshotBundle } from '#lib/snapshot';
 import type { Fixture } from '#lib/types';
 
 const url = publicEnv.PUBLIC_CONVEX_URL || process.env.PUBLIC_CONVEX_URL || '';
-const demoMode = (publicEnv.PUBLIC_DEMO_MODE || process.env.PUBLIC_DEMO_MODE || 'false') === 'true';
 
 const TTL = 20_000;
 const cache = new Map<string, { at: number; value: unknown }>();
 let client: ConvexHttpClient | null = null;
 
 export function convexConfigured() {
-  return Boolean(url) && !demoMode;
+  return Boolean(url);
 }
 
 function getClient() {

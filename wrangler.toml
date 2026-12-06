@@ -45,8 +45,8 @@ CAVEBETTOR_MAX_DEVICES = "2"
 PUBLIC_CONVEX_URL = "https://expert-goose-697.eu-west-1.convex.cloud"
 PUBLIC_CONVEX_SITE_URL = "https://expert-goose-697.eu-west-1.convex.site"
 PUBLIC_SITE_URL = "https://cavebettor.ewinproject.org"
-PUBLIC_DEMO_MODE = "false"
 EWIN_SITE_URL = "https://ewinproject.org"
+GURUBOT_URL = "https://gurubot.ewinproject.org"
 
 # Bulk provider fixtures, odds and training archives live in R2.
 [[r2_buckets]]

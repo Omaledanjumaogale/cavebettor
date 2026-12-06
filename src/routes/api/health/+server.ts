@@ -6,6 +6,7 @@ import { DATA_SOURCES, MODELS } from '#lib/data/catalog';
 import { convexConfigured, liveSyncStatus, readSnapshot } from '#lib/server/live';
 import { feedMeta, mergedFixtures } from '#lib/server/feed';
 import { ECOSYSTEM, appUrl, ecosystemDescriptor, hubUrl } from '#lib/ecosystem';
+import { gurubotConfigured, gurubotUrl } from '#lib/server/gurubot';
 import type { Fixture } from '#lib/types';
 import type { RequestHandler } from './$types';
 
@@ -15,15 +16,17 @@ export const GET: RequestHandler = async () => {
   const [snap, wire, meta] = await Promise.all([readSnapshot<Fixture[]>('fixtures'), mergedFixtures(), feedMeta()]);
   const fixtures = wire.providerCount > 0 ? wire.fixtures : (snap ?? getFixtures());
   const sync: any = await liveSyncStatus();
-  const llmProvider = privateEnv.AGNES_AI_KEY || process.env.AGNES_AI_KEY
-    ? 'agnes'
-    : privateEnv.OPENAI_API_KEY || process.env.OPENAI_API_KEY
-      ? 'openai'
-      : 'grounded-template';
+  const llmProvider = gurubotConfigured()
+    ? 'gurubot'
+    : privateEnv.AGNES_AI_KEY || process.env.AGNES_AI_KEY
+      ? 'agnes'
+      : privateEnv.OPENAI_API_KEY || process.env.OPENAI_API_KEY
+        ? 'openai'
+        : 'grounded-template';
   return json({
     status: 'ok',
     service: 'cavebettor',
-    version: '1.1.0',
+    version: ECOSYSTEM.version,
     time: new Date().toISOString(),
     engine: 'CaveBettor Ensemble v7.3',
     source: wire.providerCount > 0 ? 'api-sports' : snap ? 'convex-live' : 'local-engine',
@@ -65,6 +68,11 @@ export const GET: RequestHandler = async () => {
       descriptor: '/api/ecosystem/manifest',
       sso: Boolean(privateEnv.EWIN_CONVEX_SITE_URL || process.env.EWIN_CONVEX_SITE_URL),
       version: ecosystemDescriptor(appUrl(publicEnv.PUBLIC_SITE_URL)).version
+    },
+    gurubot: {
+      configured: gurubotConfigured(),
+      url: gurubotUrl(),
+      role: 'match-analyst'
     }
   });
 };

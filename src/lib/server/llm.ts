@@ -1,7 +1,8 @@
 import { env as privateEnv } from '$env/dynamic/private';
 import type { Fixture, Prediction } from '#lib/types';
-import { LEAGUE_MAP, TEAM_MAP } from '#lib/data/catalog';
+import { awayTeam, fixtureLeague, homeTeam } from '#lib/data/registry';
 import { getPrediction } from '#lib/engine/predictions';
+import { askGuruBot } from '#lib/server/gurubot';
 
 export interface AnalysisSection {
   heading: string;
@@ -9,7 +10,7 @@ export interface AnalysisSection {
 }
 
 export interface AnalysisResult {
-  provider: 'llm' | 'grounded-template';
+  provider: 'gurubot' | 'llm' | 'grounded-template';
   model: string;
   generatedAt: string;
   headline: string;
@@ -22,9 +23,9 @@ const DISCLAIMER =
   'CaveBettor produces analysis, not guarantees. Probabilities are model estimates; variance is real. Stake only what you can afford to lose. 18+.';
 
 function context(fixture: Fixture, prediction: Prediction): string {
-  const home = TEAM_MAP[fixture.homeId];
-  const away = TEAM_MAP[fixture.awayId];
-  const league = LEAGUE_MAP[fixture.leagueId];
+  const home = homeTeam(fixture);
+  const away = awayTeam(fixture);
+  const league = fixtureLeague(fixture);
   const markets = prediction.markets
     .map((m) => `${m.label}: ${m.outcomes.map((o) => `${o.label} ${(o.modelProbability * 100).toFixed(1)}% @ ${o.bookOdds.toFixed(2)}`).join(', ')}`)
     .join('\n');
@@ -43,8 +44,8 @@ ${markets}`;
 }
 
 function deterministic(fixture: Fixture, prediction: Prediction): AnalysisResult {
-  const home = TEAM_MAP[fixture.homeId];
-  const away = TEAM_MAP[fixture.awayId];
+  const home = homeTeam(fixture);
+  const away = awayTeam(fixture);
   const favourite = prediction.probabilities.home >= prediction.probabilities.away ? home : away;
   const favouriteProb = Math.max(prediction.probabilities.home, prediction.probabilities.away);
   const best = prediction.valueBets[0];
@@ -65,7 +66,7 @@ function deterministic(fixture: Fixture, prediction: Prediction): AnalysisResult
     sections: [
       {
         heading: 'The model view',
-        body: `The Dixon–Coles and CaveBoost components are anchored by a vig-free market consensus. ${home.name} carry a ${home.form.join('')} recent sequence and ${home.xgFor.toFixed(2)} xG per match; ${away.name} arrive at ${away.form.join('')} with ${away.xgAgainst.toFixed(2)} xGA. The model's top scorelines are ${prediction.topScorelines.slice(0, 3).map((s) => `${s.home}–${s.away}`).join(', ')}.`
+        body: `The Dixon–Coles and CaveBoost components are anchored by a vig-free market consensus. ${home.name} carry a ${(home.form ?? []).join('')} recent sequence and ${(home.xgFor ?? 0).toFixed(2)} xG per match; ${away.name} arrive at ${(away.form ?? []).join('')} with ${(away.xgAgainst ?? 0).toFixed(2)} xGA. The model's top scorelines are ${prediction.topScorelines.slice(0, 3).map((s) => `${s.home}–${s.away}`).join(', ')}.`
       },
       {
         heading: 'Where the value sits',
@@ -82,8 +83,69 @@ function deterministic(fixture: Fixture, prediction: Prediction): AnalysisResult
   };
 }
 
+interface ParsedAnalysis {
+  headline: string;
+  summary: string;
+  sections: AnalysisSection[];
+}
+
+/** The model is untrusted: pull the first JSON object out and validate shape. */
+function parseAnalysis(text: string): ParsedAnalysis | null {
+  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i)?.[1] ?? text;
+  const start = fenced.indexOf('{');
+  const end = fenced.lastIndexOf('}');
+  if (start < 0 || end <= start) return null;
+  try {
+    const raw = JSON.parse(fenced.slice(start, end + 1)) as {
+      headline?: unknown;
+      summary?: unknown;
+      sections?: unknown;
+    };
+    if (typeof raw.headline !== 'string' || typeof raw.summary !== 'string' || !Array.isArray(raw.sections)) {
+      return null;
+    }
+    const sections = raw.sections
+      .filter(
+        (section): section is AnalysisSection =>
+          Boolean(section) &&
+          typeof (section as AnalysisSection).heading === 'string' &&
+          typeof (section as AnalysisSection).body === 'string'
+      )
+      .slice(0, 3);
+    if (sections.length < 2) return null;
+    return { headline: raw.headline.trim(), summary: raw.summary.trim(), sections };
+  } catch {
+    return null;
+  }
+}
+
+const ANALYST_BRIEF =
+  'You are GuruBot, the E-WIN ecosystem match analyst. Use ONLY the numeric fixture context supplied. ' +
+  'Never invent players, injuries, line-ups or odds. Write concise, plain English for a professional bettor. ' +
+  'Return ONLY a JSON object with keys headline (string), summary (string), and sections (an array of exactly 3 objects with heading and body). ' +
+  'Emphasise value, risk and what would invalidate the read. Never promise winnings.';
+
 export async function generateAnalysis(fixture: Fixture, prediction = getPrediction(fixture)): Promise<AnalysisResult> {
   const fallback = deterministic(fixture, prediction);
+
+  // GuruBot is the shared E-WIN analyst and the first-choice provider. It has
+  // its own model routing, so a CaveBettor LLM key is not required.
+  const guru = await askGuruBot(`${ANALYST_BRIEF}\n\n${context(fixture, prediction)}`, 10_000);
+  if (guru) {
+    const parsed = parseAnalysis(guru.text);
+    if (parsed) {
+      return {
+        provider: 'gurubot',
+        model: guru.model,
+        generatedAt: new Date().toISOString(),
+        headline: parsed.headline,
+        summary: parsed.summary,
+        sections: parsed.sections,
+        disclaimer: DISCLAIMER
+      };
+    }
+  }
+
   const agnesKey = privateEnv.AGNES_AI_KEY || process.env.AGNES_AI_KEY;
   const openaiKey = privateEnv.OPENAI_API_KEY || process.env.OPENAI_API_KEY;
   const apiKey = agnesKey || openaiKey;
@@ -120,15 +182,15 @@ export async function generateAnalysis(fixture: Fixture, prediction = getPredict
     const json = (await res.json()) as { choices?: { message?: { content?: string } }[] };
     const content = json.choices?.[0]?.message?.content;
     if (!content) return fallback;
-    const parsed = JSON.parse(content) as { headline?: string; summary?: string; sections?: AnalysisSection[] };
-    if (!parsed.headline || !parsed.summary || !Array.isArray(parsed.sections)) return fallback;
+    const parsed = parseAnalysis(content);
+    if (!parsed) return fallback;
     return {
       provider: 'llm',
       model,
       generatedAt: new Date().toISOString(),
       headline: parsed.headline,
       summary: parsed.summary,
-      sections: parsed.sections.slice(0, 3),
+      sections: parsed.sections,
       disclaimer: DISCLAIMER
     };
   } catch {

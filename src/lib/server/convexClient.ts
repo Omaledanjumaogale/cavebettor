@@ -10,12 +10,11 @@ import { ConvexHttpClient } from 'convex/browser';
  */
 
 const url = publicEnv.PUBLIC_CONVEX_URL || process.env.PUBLIC_CONVEX_URL || '';
-const demoMode = (publicEnv.PUBLIC_DEMO_MODE || process.env.PUBLIC_DEMO_MODE || 'false') === 'true';
 
 let client: ConvexHttpClient | null = null;
 
 export function convexConfigured(): boolean {
-  return Boolean(url) && !demoMode;
+  return Boolean(url);
 }
 
 export function convexClient(): ConvexHttpClient {
