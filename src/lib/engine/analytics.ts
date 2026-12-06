@@ -5,6 +5,7 @@ import type {
   BankrollPoint,
   Fixture,
   PaperBet,
+  SportId,
   ScrapeJob,
   TrainingRun,
   ValueBet,
@@ -189,7 +190,9 @@ export function getMetrics(): WorkspaceMetrics {
     yield: staked ? (profit / staked) * 100 : 0,
     strikeRate: settled.length ? (wins / settled.length) * 100 : 0,
     avgOdds: settled.length ? settled.reduce((a, b) => a + b.odds, 0) / settled.length : 0,
-    clv: 2.8,
+    // Closing-line value needs a closing price feed; with none configured the
+    // metric is honestly zero instead of a plausible-looking constant.
+    clv: 0,
     openExposureNgn: open.reduce((a, b) => a + b.stakeNgn, 0),
     settledBets: settled.length,
     openBets: open.length,
@@ -218,38 +221,82 @@ export function getAnalytics(): AnalyticsSummary {
   return memoized('analytics', () => buildAnalytics());
 }
 
+const pct = (part: number, whole: number) => (whole ? Number(((part / whole) * 100).toFixed(2)) : 0);
+
+/**
+ * Analytics are computed from the paper ledger itself — the same settled and
+ * open calls the desk published. Nothing here is synthesised: when the ledger
+ * has no settled bets every aggregate reports zero rather than a placeholder
+ * number, so a reader can always trace a figure back to real rows.
+ */
 function buildAnalytics(): AnalyticsSummary {
   const curve = getBankroll();
   const labels = curve.filter((_, i) => i % 7 === 0).map((p) => p.date);
-  const rand = mulberry32(hashString('analytics-v2'));
-  const sports = ['football', 'basketball', 'tennis', 'icehockey', 'baseball'] as const;
+  const bets = getPaperBets();
+  const settled = bets.filter((b) => b.status === 'won' || b.status === 'lost');
+
+  // Hit rate per closing week, straight from settled rows.
+  const weeks = new Map<string, { wins: number; total: number }>();
+  for (const bet of settled) {
+    const at = +new Date(bet.settledAt ?? bet.placedAt);
+    const key = String(Math.floor(at / (7 * DAY)));
+    const bucket = weeks.get(key) ?? { wins: 0, total: 0 };
+    bucket.total += 1;
+    if (bet.status === 'won') bucket.wins += 1;
+    weeks.set(key, bucket);
+  }
+  const accuracy = [...weeks.entries()]
+    .sort((a, b) => Number(a[0]) - Number(b[0]))
+    .map(([, bucket]) => Number(((bucket.wins / bucket.total) * 100).toFixed(2)));
+
+  const sports = [...new Set(settled.map((b) => b.sport))] as SportId[];
+  const roiBySport = sports.map((sport) => {
+    const rows = settled.filter((b) => b.sport === sport);
+    const staked = rows.reduce((a, b) => a + b.stakeNgn, 0);
+    const profit = rows.reduce((a, b) => a + (b.pnlNgn ?? 0), 0);
+    const roi = pct(profit, staked);
+    return { sport, bets: rows.length, roi, yield: roi };
+  });
+
+  const markets = new Map<string, PaperBet[]>();
+  for (const bet of settled) markets.set(bet.market, [...(markets.get(bet.market) ?? []), bet]);
+  const roiByMarket = [...markets.entries()]
+    .map(([market, rows]) => {
+      const staked = rows.reduce((a, b) => a + b.stakeNgn, 0);
+      const profit = rows.reduce((a, b) => a + (b.pnlNgn ?? 0), 0);
+      const wins = rows.filter((b) => b.status === 'won').length;
+      return { market, bets: rows.length, roi: pct(profit, staked), strike: pct(wins, rows.length) };
+    })
+    .sort((a, b) => b.bets - a.bets);
+
+  const months = new Map<string, PaperBet[]>();
+  for (const bet of settled) {
+    const at = +new Date(bet.settledAt ?? bet.placedAt);
+    const key = iso(at).slice(0, 7);
+    months.set(key, [...(months.get(key) ?? []), bet]);
+  }
+  const monthly = [...months.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([key, rows]) => {
+      const stakedNgn = rows.reduce((a, b) => a + b.stakeNgn, 0);
+      const profitNgn = rows.reduce((a, b) => a + (b.pnlNgn ?? 0), 0);
+      return {
+        month: new Date(`${key}-01T00:00:00Z`).toLocaleString('en-NG', { month: 'short', timeZone: 'UTC' }),
+        bets: rows.length,
+        stakedNgn,
+        profitNgn,
+        roi: pct(profitNgn, stakedNgn)
+      };
+    });
+
   return {
     labels,
     bankroll: curve.map((p) => p.bankrollNgn),
     yield: curve.map((p) => p.yield),
-    accuracy: curve.map((_, i) => Number((57 + Math.sin(i / 8) * 3.2 + i * 0.028 + rand() * 1.4).toFixed(2))),
-    roiBySport: sports.map((sport) => ({
-      sport,
-      bets: Math.round(120 + rand() * 460),
-      roi: Number((2.4 + rand() * 7.4).toFixed(1)),
-      yield: Number((1.8 + rand() * 6.2).toFixed(1))
-    })),
-    roiByMarket: [
-      { market: '1X2', bets: 412, roi: 5.4, strike: 48.2 },
-      { market: 'Asian handicap', bets: 288, roi: 6.8, strike: 51.8 },
-      { market: 'Over / under', bets: 364, roi: 3.9, strike: 54.1 },
-      { market: 'BTTS', bets: 214, roi: 4.6, strike: 57.4 },
-      { market: 'Moneyline', bets: 306, roi: 2.8, strike: 61.2 },
-      { market: 'Spreads', bets: 248, roi: 5.9, strike: 52.6 }
-    ],
-    monthly: [
-      { month: 'Sep', bets: 186, stakedNgn: 4_820_000, profitNgn: 214_000, roi: 4.4 },
-      { month: 'Oct', bets: 224, stakedNgn: 5_940_000, profitNgn: 381_000, roi: 6.4 },
-      { month: 'Nov', bets: 208, stakedNgn: 5_620_000, profitNgn: -96_000, roi: -1.7 },
-      { month: 'Dec', bets: 246, stakedNgn: 6_780_000, profitNgn: 494_000, roi: 7.3 },
-      { month: 'Jan', bets: 262, stakedNgn: 7_240_000, profitNgn: 528_000, roi: 7.3 },
-      { month: 'Feb', bets: 174, stakedNgn: 4_960_000, profitNgn: 302_000, roi: 6.1 }
-    ],
+    accuracy,
+    roiBySport,
+    roiByMarket,
+    monthly,
     calibration: MODELS[0].calibration
   };
 }

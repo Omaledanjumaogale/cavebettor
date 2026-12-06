@@ -12,9 +12,7 @@
 -->
 <AppShell
   liveCount={data.counts.live}
-  valueCount={data.counts.value}
   fixturesCount={data.counts.fixtures}
-  user={data.user}
   ecosystem={data.ecosystem}
 >
   {@render children()}

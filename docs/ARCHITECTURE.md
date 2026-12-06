@@ -45,7 +45,7 @@ The **local deterministic engine** is the reference implementation. It lets the 
 | `/settings` | SSR + localStorage | Profile, billing, keys, sources, prefs, security |
 | `/pricing` | SSR | Plans, comparison, FAQ |
 | `/admin` | SSR | MRR, users, audit, flags |
-| `/auth/login`, `/auth/register` | SSR | Demo authentication screens |
+| `/auth/login`, `/auth/register` | SSR | Email, Google, GitHub and E-WIN SSO sign-in |
 | `/api/*` | Server routes | JSON contracts (see README) |
 
 ## 3. Domain model
@@ -101,7 +101,7 @@ edge = p · best_odds − 1
 kelly = max(0, (p(b−1) − (1−p)) / (b−1)) · 0.25
 ```
 
-Only `edge ≥ 0.025` and `odds ≥ 1.3` surface as value. Stakes are floored/capped at ₦1,000–₦50,000 on the demo bankroll.
+Only `edge ≥ 0.025` and `odds ≥ 1.3` surface as value. Stakes are floored/capped at ₦1,000–₦50,000 on the paper desk's starting bankroll.
 
 ## 5. Determinism and reproducibility
 
@@ -123,7 +123,7 @@ Only `edge ≥ 0.025` and `odds ≥ 1.3` surface as value. Stakes are floored/ca
 ## 7. Security
 
 - Secrets live in environment variables (Cloudflare/Convex), never in the client bundle.
-- The browser "demo vault" on the settings page is explicitly labelled non-production and is not sent anywhere.
+- Provider keys are Worker secrets: the settings page only reports whether each connector is configured, and never renders a value to the browser.
 - Paystack checkout is server-side; the secret key never reaches the browser.
 - Convex auth is expected to provide `tokenIdentifier`; `users.me` scopes every user query.
 - All consequential actions (model promotion, plan change, key rotation, paper bet) are written to `auditLogs`.
@@ -143,10 +143,10 @@ Only `edge ≥ 0.025` and `odds ≥ 1.3` surface as value. Stakes are floored/ca
 | Failure | Behaviour |
 | --- | --- |
 | No Convex URL | Local engine renders the product |
-| No LLM key | Deterministic analyst templates |
+| GuruBot unreachable | Falls back to the configured LLM, then to deterministic grounded templates |
 | Provider 429/timeout | Job marked failed/degraded with backoff; last good snapshot retained |
 | Model drift > 4.2% | Champion demoted to shadow; audit entry written |
-| Paystack absent | Checkout returns a clearly labelled demo response |
+| Paystack absent | Card checkout reports the E-WIN central wallet as the only rail; nothing is charged |
 | Stale odds | Rejected at validation; UI shows last updated timestamp |
 
 ## 10. Roadmap

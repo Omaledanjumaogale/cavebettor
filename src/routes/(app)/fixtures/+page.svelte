@@ -4,7 +4,7 @@
   import { CalendarDays, Search, LayoutGrid, List, SlidersHorizontal, ChevronRight, Radio, Sparkles, CircleX } from '@lucide/svelte';
   import FixtureCard from '#lib/components/FixtureCard.svelte';
   import MatchRow from '#lib/components/MatchRow.svelte';
-  import { formatDate } from '#lib/format';
+  import { dateKey, formatDate } from '#lib/format';
   import { clock } from '#lib/now.svelte';
   import { schedulePhase, sortRowsBySchedule } from '#lib/schedule';
 
@@ -85,7 +85,7 @@
 
   const dayLabel = (iso: string) => {
     if (iso === data.today) return 'Today';
-    const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+    const tomorrow = dateKey(new Date(Date.now() + 86_400_000));
     if (iso === tomorrow) return 'Tomorrow';
     return formatDate(`${iso}T12:00:00Z`, { weekday: 'short', day: 'numeric', month: 'short' });
   };

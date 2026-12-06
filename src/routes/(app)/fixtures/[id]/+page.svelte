@@ -442,7 +442,11 @@
         <div class="panel p-4">
           <div class="flex items-center justify-between">
             <h3 class="flex items-center gap-1.5 text-[13px] font-semibold text-white"><Bot size={14} class="text-violet" /> Match analyst</h3>
-            {#if analysis}<span class="chip !text-[8.5px]">{analysis.provider === 'llm' ? 'LLM' : 'Grounded'}</span>{/if}
+            {#if analysis}
+              <span class="chip !text-[8.5px]" title={analysis.model}>
+                {analysis.provider === 'gurubot' ? 'GuruBot' : analysis.provider === 'llm' ? 'LLM' : 'Grounded'}
+              </span>
+            {/if}
           </div>
           {#if analysisLoading}
             <div class="mt-3 space-y-2">
@@ -464,6 +468,11 @@
                 {/each}
               </div>
               <p class="mt-3 text-[9px] leading-relaxed text-fog-dim">{analysis.disclaimer}</p>
+              {#if analysis.provider === 'gurubot'}
+                <a href="https://gurubot.ewinproject.org" target="_blank" rel="noopener noreferrer" class="mt-2 inline-flex items-center gap-1 text-[9.5px] font-semibold text-violet hover:underline">
+                  Continue with GuruBot <ArrowUpRight size={10} />
+                </a>
+              {/if}
             </div>
           {/if}
         </div>

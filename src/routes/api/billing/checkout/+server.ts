@@ -10,8 +10,8 @@ export const prerender = false;
  * The primary rail is the E-WIN central wallet (`/api/billing/wallet`); this
  * endpoint exists for subscribers who want to pay by card. Prices come from
  * the shared plan registry: ₦1,000 weekly / ₦3,000 monthly.
- * Without PAYSTACK_SECRET_KEY the endpoint returns a clearly labelled demo
- * response instead of contacting the provider.
+ * Without PAYSTACK_SECRET_KEY the endpoint reports card billing as unavailable
+ * and points at the E-WIN central wallet, which never needs a card.
  */
 export const POST: RequestHandler = async ({ request }) => {
   const body = await request.json().catch(() => ({}));
@@ -28,13 +28,13 @@ export const POST: RequestHandler = async ({ request }) => {
     return json(
       {
         ok: false,
-        mode: "demo",
+        mode: "wallet-only",
         message:
-          "Paystack is not configured. Set PAYSTACK_SECRET_KEY to enable live NGN card checkout.",
+          "Card checkout is not enabled on this deployment. Pay from the E-WIN central wallet instead.",
         plan: planName,
         amountNgn,
         interval,
-        next: "The primary rail is the E-WIN central wallet — charges there need no card. For card billing, configure the key in Settings → Connections, then retry.",
+        next: "Open Settings → Subscription and choose “Pay with E-WIN wallet”.",
       },
       { status: 503 },
     );

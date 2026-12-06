@@ -5,8 +5,7 @@ import type {
   ModelVersion,
   Sport,
   SubscriptionPlan,
-  Team,
-  UserProfile
+  Team
 } from '#lib/types';
 
 export const SPORTS: Sport[] = [
@@ -381,21 +380,6 @@ export const SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     featured: false
   },
 ];
-
-export const DEMO_USER: UserProfile = {
-  id: 'usr_demo_001',
-  name: 'Omale Danjuma',
-  email: 'omale@cavebettor.ng',
-  role: 'owner',
-  plan: SUBSCRIPTION_PLANS[1],
-  planStatus: 'active',
-  renewsAt: new Date(Date.now() + 18 * 864e5).toISOString(),
-  workspace: 'Lagos Value Desk',
-  timezone: 'Africa/Lagos',
-  currency: 'NGN',
-  avatar: 'OD',
-  createdAt: new Date(Date.now() - 214 * 864e5).toISOString()
-};
 
 /* ── Model registry ──────────────────────────────────────────────────────── */
 

@@ -22,16 +22,19 @@ export const load: PageServerLoad = async () => {
         finished: [] as never[],
         valueBets: [] as never[],
         predictions: bundleRows.rows.map((row) => ({ fixture: row.fixture, prediction: row.prediction })),
+        // The board bundle is a slice of the wire, so its counts come from the
+        // slice. The loader overwrites league/source totals from the full wire
+        // and feed metadata below.
         counts: {
-          fixtures: 0,
-          live: 0,
-          upcoming: 0,
-          finished: 0,
-          leagues: 0,
-          markets: 0,
-          sports: 5,
+          fixtures: bundleRows.rows.length,
+          live: bundleRows.rows.filter((r) => r.fixture.status === 'live' || r.fixture.status === 'halftime').length,
+          upcoming: bundleRows.rows.filter((r) => r.fixture.status === 'scheduled').length,
+          finished: bundleRows.rows.filter((r) => r.fixture.status === 'finished').length,
+          leagues: new Set(bundleRows.rows.map((r) => r.fixture.leagueId)).size,
+          markets: bundleRows.rows.reduce((a, r) => a + r.prediction.valueBets.length, 0),
+          sports: new Set(bundleRows.rows.map((r) => r.fixture.sport)).size,
           bookmakers: 0,
-          sources: 0,
+          sources: DATA_SOURCES.filter((s) => s.status === 'healthy').length,
           avgConfidence: Math.round(bundleRows.rows.reduce((a, r) => a + r.prediction.confidence, 0) / Math.max(1, bundleRows.rows.length)),
           valueBets: bundleRows.rows.reduce((a, r) => a + r.prediction.valueBets.length, 0)
         }
@@ -69,7 +72,17 @@ export const load: PageServerLoad = async () => {
     live: wireLive
   };
 
-  const { counts, metrics } = dashboard;
+  // Counts describe the whole collected universe, not the 200-row board slice.
+  const counts = {
+    ...dashboard.counts,
+    fixtures: wire.total,
+    live: wireSet.fixtures.filter((f) => f.status === 'live' || f.status === 'halftime').length,
+    upcoming: wireSet.fixtures.filter((f) => f.status === 'scheduled').length,
+    finished: wireSet.fixtures.filter((f) => f.status === 'finished').length,
+    leagues: new Set(wireSet.fixtures.map((f) => f.leagueId)).size,
+    sports: Object.keys(wire.sports).length
+  };
+  const { metrics } = dashboard;
   const curve = dashboard.curve.filter((row: any, i: number) => i % 2 === 0);
 
   // Bundle rows already carry summaries; on the compute path they carry full
@@ -135,7 +148,7 @@ export const load: PageServerLoad = async () => {
         generatedAt: brief.generatedAt,
         headline: brief.headline,
         body: brief.body,
-        analysis: `Best-price shopping is doing the work today: ${brief.value.length} headline signals sit above fair on average. Model disagreement is widest in the live totals, where line movement has been sharper than the pre-match close. Treat the paper desk as the risk reference before committing size.`,
+        analysis: `Best-price shopping is doing the work today: ${brief.value.length} headline signals sit above fair on average. Model disagreement is widest in the live markets, where line movement has been sharper than the pre-match close. Treat the paper desk as the risk reference before committing size.`,
         watchlist: brief.watchlist
       };
     })(),
@@ -151,11 +164,21 @@ export const load: PageServerLoad = async () => {
     roiBySport: analytics.roiBySport,
     roiByMarket: analytics.roiByMarket,
     monthly: analytics.monthly,
-    leagues: LEAGUES.map((l) => ({
-      ...l,
-      tracked: counts.leagues > 0,
-      fixtures: [...upcoming, ...live].filter((f: any) => f.fixture?.leagueId === l.id).length
-    })),
+    // Competitions the wire actually returned, ordered by how many fixtures
+    // they carry — never a fixed catalogue list.
+    leagues: [...new Map(wireSet.fixtures.map((f) => [f.leagueId, f])).values()]
+      .map((f) => {
+        const league = fixtureLeague(f);
+        return {
+          id: f.leagueId,
+          name: league?.name ?? f.leagueId,
+          country: league?.country ?? '',
+          sport: f.sport,
+          fixtures: wireSet.fixtures.filter((row) => row.leagueId === f.leagueId).length
+        };
+      })
+      .sort((a, b) => b.fixtures - a.fixtures)
+      .slice(0, 8),
     models: MODELS.slice(0, 4).map((m) => ({
       id: m.id,
       name: m.name,

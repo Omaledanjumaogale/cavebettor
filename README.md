@@ -23,7 +23,7 @@ CaveBettor is an enterprise-grade prediction, odds-intelligence and bankroll-ana
 | **Performance** | Equity curve, drawdown, CLV, monthly ROI, ROI by sport and market, calibration audit, interactive staking simulator |
 | **Paper desk** | Ledger of the calls the board published, open exposure, P/L, settlement rules, CSV export |
 | **Research notes** | Feature-harmonisation matrix across all repos/sites, methodology, architecture, decision log |
-| **Commercial** | ₦5,000/month Pro plan, Trading Desk seats, Paystack-ready checkout contract, admin console with MRR, users, audit log and feature flags |
+| **Commercial** | ₦3,000/month Pro plan (₦1,000 weekly), Trading Desk seats, Paystack card checkout plus the E-WIN central wallet, admin console with MRR, users, audit log and runtime flags |
 
 ### Sports & markets
 
@@ -57,7 +57,7 @@ The final score is sampled from the same distribution the model prices (Poisson 
 - **Cloudflare Pages** adapter (`@sveltejs/adapter-cloudflare`) and Wrangler
 - **TypeScript**, **Zod**, **date-fns**, **Lucide** icons, custom SVG charts (no chart-library bloat)
 - **Vitest** for deterministic engine tests
-- Optional: **OpenAI** (grounded match analyst), **Paystack** (NGN subscriptions), sports-data APIs
+- Optional: **GuruBot** (shared E-WIN match analyst, primary), **OpenAI/Agnes** (analyst fallback), **Paystack** (NGN card checkout), sports-data APIs
 
 ---
 
@@ -80,7 +80,7 @@ npm run preview         # preview the production build
 npm run check           # svelte-check + TypeScript
 npm test                # engine unit tests
 npm run convex:dev      # start Convex (generates convex/_generated)
-npm run seed            # seed the Convex demo workspace
+npm run seed            # fill the Convex reference tables (labels only)
 npm run assets:generate # generate the landing-page visuals (Agnes images API)
 npm run assets:build    # WebP masters + responsive derivatives + build-info.json
 npm run assets:unique   # one-visual-per-placement guard
@@ -186,7 +186,7 @@ engine, the stake plan is Kelly-based, and the slip can be downloaded as a PNG o
 
 ```bash
 npx convex dev          # link a project and generate convex/_generated
-node scripts/seed.mjs   # seed sports, leagues, teams, fixtures, predictions, models, sources
+node scripts/seed.mjs   # seed sports, leagues, teams, models and the source registry
 ```
 
 Set `PUBLIC_CONVEX_URL` in `.env` to the deployment URL. The schema covers users, subscriptions, settings, sports, leagues, teams, fixtures, markets, odds, predictions, market predictions, value selections, model versions, training runs, data sources, scrape jobs, paper bets, watchlists, analysis reports, API keys and audit logs.
@@ -220,8 +220,8 @@ GitHub Actions validates the same commit and then proves the live domain is serv
 Set production values as Worker/Pages secrets (never commit them):
 
 ```
-PUBLIC_CONVEX_URL, PUBLIC_CONVEX_SITE_URL, PUBLIC_SITE_URL, PUBLIC_DEMO_MODE,
-EWIN_SITE_URL, EWIN_CONVEX_SITE_URL, CONVEX_HTTP_ACTIONS_URL,
+PUBLIC_CONVEX_URL, PUBLIC_CONVEX_SITE_URL, PUBLIC_SITE_URL,
+EWIN_SITE_URL, EWIN_CONVEX_SITE_URL, CONVEX_HTTP_ACTIONS_URL, GURUBOT_URL, GURUBOT_API_KEY,
 SESSION_SECRET, ADMIN_SESSION_SECRET, CAVEBETTOR_SYNC_SECRET,
 SUPER_ADMIN_EMAIL, SUPER_ADMIN_PASSWORD,
 API_FOOTBALL_KEY, THE_ODDS_API_KEY, ODD_API_KEY,
@@ -303,7 +303,7 @@ Every integration is optional and independently activated.
 | `THE_ODDS_API_KEY` | Bookmaker prices and movement | Simulated eight-book market |
 | `SPORTSDB_KEY` | Badges, venues, schedules | Catalogue metadata |
 | `BALLDONTLIE_KEY` | NBA box scores | Local team features |
-| `PAYSTACK_SECRET_KEY` | ₦5,000/month checkout | Demo response, no charge |
+| `PAYSTACK_SECRET_KEY` | Card checkout for the ₦3,000/month plan | Reports the E-WIN wallet as the only rail; no charge |
 | `SCRAPER_MODE` | `fixture` (default) or `live` | Fixture-mode collectors |
 | `SCRAPER_USER_AGENT` | Identifies the collector | `CaveBettorBot/1.0` |
 
@@ -368,10 +368,10 @@ Everything is deterministic for a given fixture and timestamp, so the browser, t
 | Plan | Price | Notes |
 | --- | --- | --- |
 | Starter | Free | Public probabilities, 3 leagues, basic odds, paper bankroll |
-| **Pro** | **₦5,000 / month** | **All sports, leagues, 84 markets, frozen pre-match probabilities, model lab, pipeline, LLM analyst, 25k API calls** |
-| Trading Desk | ₦5,000 / seat / month | Up to 5 seats, shared notes, webhooks, role-based access |
+| **Pro** | **₦3,000 / month** or **₦1,000 / week** | **All sports, leagues, 84 markets, frozen pre-match probabilities, model lab, pipeline, GuruBot analyst, 25k API calls** |
+| Trading Desk | ₦3,000 / seat / month | Up to 5 seats, shared notes, webhooks, role-based access |
 
-Checkout is Paystack-ready. Without a secret key the endpoint returns a labelled demo response and never contacts a provider.
+Checkout is Paystack-ready, but the primary rail is the E-WIN central wallet (no card needed). Without a Paystack secret the endpoint says so plainly and never contacts a provider.
 
 ---
 

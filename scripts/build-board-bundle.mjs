@@ -105,11 +105,22 @@ for (let i = 0; i < rows.length; i += CHUNK_SIZE) {
   chunks.push({ rows: slice, teams, leagues });
 }
 
+const dayKey = (iso) => {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Africa/Lagos',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).formatToParts(new Date(iso));
+  const part = (type) => parts.find((p) => p.type === type)?.value ?? '';
+  return `${part('year')}-${part('month')}-${part('day')}`;
+};
+
 const manifest = {
   generatedAt: new Date().toISOString(),
   pageSize: CHUNK_SIZE,
   ids: rows.map((row) => row.fixture.id),
-  days: [...new Set(rows.map((row) => String(row.fixture.kickoff).slice(0, 10)))].sort()
+  days: [...new Set(rows.map((row) => dayKey(row.fixture.kickoff)))].sort()
 };
 
 if (!ACCOUNT || !TOKEN) {

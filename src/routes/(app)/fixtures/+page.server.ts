@@ -6,6 +6,7 @@ import { feedMeta, pageFixtureUniverse, sportCounts } from '#lib/server/feed';
 import { FINISHED_TTL_MS, lifecycleOf } from '#lib/server/lifecycle';
 import { boardBundleReady, boardDays, readBoardSlice } from '#lib/server/board';
 import { compareSchedule, nextUp, sortBySchedule } from '#lib/schedule';
+import { dateKey, todayKey } from '#lib/format';
 import type { PageServerLoad } from './$types';
 
 const PAGE_SIZE = 24;
@@ -27,8 +28,8 @@ export const load: PageServerLoad = async ({ url }) => {
   const within = params.get('within') ?? 'all';
   const page = Math.max(1, Number(params.get('page') ?? '1') || 1);
 
-  const dayKey = (iso: string) => iso.slice(0, 10);
-  const today = new Date().toISOString().slice(0, 10);
+  const dayKey = (iso: string) => dateKey(iso);
+  const today = todayKey();
   // Day filter: absent or "today" means today's date at request time; "every"
   // lifts the day filter entirely. Anything else is an explicit ISO date.
   const rawDay = params.get('day') ?? '';

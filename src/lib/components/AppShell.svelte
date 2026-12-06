@@ -4,8 +4,8 @@
   import {
     LayoutDashboard, CalendarDays, Radio, Sparkles, Coins, BrainCircuit, Database,
     ChartNoAxesCombined, WalletCards, NotebookPen, Settings, CreditCard, ShieldCheck,
-    Search, Bell, Menu, X, ChevronDown, ArrowUpRight, CircleHelp, LogOut, Plus, Command,
-    Activity, Volleyball, Snowflake, CircleDot, Ticket, Home, ToggleLeft, Globe, Download, Network
+    Search, Bell, Menu, X, ArrowUpRight, CircleHelp, LogOut, Command,
+    Activity, Volleyball, Snowflake, CircleDot, Ticket, ToggleLeft, Globe, Network, Bot
   } from '@lucide/svelte';
   import { onMount } from 'svelte';
   import BrandMark from './BrandMark.svelte';
@@ -14,70 +14,43 @@
   import CommandPalette from './CommandPalette.svelte';
   import InstallApp from './InstallApp.svelte';
   import { pwa } from '#lib/pwa.svelte';
-  import { DEMO_USER, SUBSCRIPTION_PLANS } from '#lib/data/catalog';
+  import { hydrateSession, session } from '#lib/session.svelte';
 
   let {
     children,
     liveCount = 0,
-    valueCount = 0,
     fixturesCount = 0,
-    user = null,
     ecosystem = null
   }: {
     children: Snippet;
     liveCount?: number;
-    valueCount?: number;
     fixturesCount?: number;
-    user?: typeof DEMO_USER | null;
     ecosystem?: { appId: string; hubUrl: string; sso: boolean; descriptor: string } | null;
   } = $props();
 
   let searchOpen = $state(false);
   let drawer = $state(false);
-  let userMenu = $state(false);
+  let notificationsOpen = $state(false);
 
   // Two navigation surfaces: the punter's workspace and the owner console.
   // Admin-only desks live in the console, not in the public menu.
   let adminView = $state(false);
 
-  // Board responses are shared in the edge cache and must stay user-free, so
-  // the shell hydrates the viewer (name, plan, admin flag) from /api/me.
-  interface MeViewer {
-    signedIn: boolean;
-    id?: string;
-    name?: string;
-    email?: string;
-    avatar?: string;
-    role?: string;
-    provider?: string;
-    workspace?: string;
-    planName?: string;
-    planPriceNgn?: number;
-    planInterval?: string;
-    isSuperAdmin?: boolean;
-  }
-  let me = $state<MeViewer | null>(null);
-
-  // Anonymous visitors (and every static shell before /api/me hydrates) must
-  // never be shown the demo identity — it reads as a real signed-in account.
-  const viewerRole = $derived(String(me?.role ?? user?.role ?? 'viewer'));
-  const signedIn = $derived(Boolean(me ?? user));
+  // The viewer is hydrated once into a shared reactive store. Components such
+  // as the dashboard greeting read the same identity without a second request.
+  const me = $derived(session.viewer);
+  const viewerRole = $derived(String(me?.role ?? 'viewer'));
+  const signedIn = $derived(Boolean(session.signedIn && me));
   // The console belongs to the super admin alone — no delegated admin roles.
   const canAdmin = $derived(viewerRole === 'super_admin');
 
-  onMount(async () => {
+  onMount(() => {
     try {
       adminView = localStorage.getItem('cb_view') === 'admin';
     } catch {
       adminView = false;
     }
-    try {
-      const res = await fetch('/api/me');
-      const body = await res.json();
-      if (body?.signedIn) me = body.viewer;
-    } catch {
-      /* the shell stays in guest presentation until /api/me answers */
-    }
+    void hydrateSession();
   });
 
   function setView(next: boolean) {
@@ -137,7 +110,8 @@
           icon: Network,
           badge: '',
           external: true
-        }
+        },
+        { href: 'https://gurubot.ewinproject.org', label: 'GuruBot analyst', icon: Bot, badge: 'AI', external: true }
       ]
     }
   ]);
@@ -177,7 +151,8 @@
           icon: Network,
           badge: '',
           external: true
-        }
+        },
+        { href: 'https://gurubot.ewinproject.org', label: 'GuruBot analyst', icon: Bot, badge: 'AI', external: true }
       ]
     }
   ]);
@@ -195,11 +170,13 @@
     nav.flatMap((g) => g.items).find((i) => active(i.href))?.label ?? 'Overview'
   );
   const viewer = $derived.by(() => {
-    const base = me ?? user;
-    if (base) {
+    if (me) {
       return {
-        ...base,
-        workspace: (base as { workspace?: string }).workspace ?? DEMO_USER.workspace
+        ...me,
+        workspace: me.workspace || 'CaveBettor',
+        name: me.name || 'Member',
+        email: me.email || '',
+        avatar: me.avatar || 'CB'
       };
     }
     return {
@@ -213,14 +190,31 @@
   const plan = $derived.by(() => {
     if (me) {
       return {
-        id: me.planName === 'Owner Access' ? 'owner' : 'pro',
-        name: me.planName ?? 'CaveBettor Pro',
+        id: me.planId ?? 'pro',
+        name: me.planName || 'CaveBettor Pro',
         priceNgn: me.planPriceNgn ?? 3000,
         interval: me.planInterval ?? 'month'
       };
     }
     return { id: 'starter', name: 'Free board', priceNgn: 0, interval: 'month' };
   });
+
+  const planCadence = $derived(plan.interval === 'week' ? 'week' : 'month');
+
+  const notifications = $derived([
+    liveCount > 0
+      ? { href: '/live', title: `${liveCount} matches live now`, detail: 'Open the live desk for in-play scores and settlement.', tone: 'mint' }
+      : { href: '/fixtures', title: 'No matches live right now', detail: 'The board refreshes as the provider feed moves.', tone: 'fog' },
+    {
+      href: '/predictions',
+      title: 'Value board is current',
+      detail: 'Every price is checked against the model edge before it is published.',
+      tone: 'lime'
+    },
+    signedIn
+      ? { href: '/settings', title: `${plan.name} · ${plan.priceNgn ? `₦${plan.priceNgn.toLocaleString('en-NG')}/${planCadence}` : 'free access'}`, detail: 'Manage your plan, devices and billing.', tone: 'sky' }
+      : { href: '/auth/login', title: 'Save your workspace', detail: 'Sign in with E-WIN to sync your betslip and paper desk.', tone: 'amber' }
+  ]);
 
   const mobileItems = $derived(
     adminView && canAdmin
@@ -240,7 +234,7 @@
   );
 </script>
 
-<div class="min-h-screen">
+<div class="app-shell min-h-screen">
   <!-- Desktop sidebar -->
   <aside class="fixed inset-y-0 left-0 z-40 hidden w-[248px] flex-col border-r border-white/[0.07] bg-pitch-950/80 backdrop-blur-xl lg:flex">
     <div class="flex h-16 shrink-0 items-center justify-between px-5">
@@ -261,35 +255,30 @@
       </button>
     {/if}
 
-    <div class="mx-3 mb-3 rounded-xl border border-white/[0.07] bg-white/[0.025] p-2.5">
-      <button class="flex w-full items-center justify-between gap-2 text-left" onclick={() => (userMenu = !userMenu)}>
-        <div class="min-w-0">
-          <div class="text-[9.5px] font-semibold uppercase tracking-[0.16em] text-fog-dim">Workspace</div>
-          <div class="mt-0.5 truncate text-[12px] font-semibold text-white">{viewer.workspace}</div>
-        </div>
-        <ChevronDown size={14} class="shrink-0 text-fog-dim" />
-      </button>
-      {#if userMenu}
-        <div class="mt-2 space-y-1 border-t border-white/10 pt-2">
-          <div class="rounded-lg px-2 py-1.5 text-[11px] text-fog">Lagos Value Desk <span class="chip chip-lime ml-1 !px-1.5 !py-0">active</span></div>
-          <button class="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[11px] text-fog hover:bg-white/5"><Plus size={12} /> Create workspace</button>
-        </div>
-      {/if}
+    <div class="mx-3 mb-3 shrink-0 rounded-xl border border-white/[0.07] bg-white/[0.025] px-3 py-2.5">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-[10px] font-semibold uppercase tracking-[0.16em] text-fog-dim">Workspace</span>
+        <span class={`h-1.5 w-1.5 rounded-full ${signedIn ? 'bg-mint' : 'bg-fog-dim'}`}></span>
+      </div>
+      <div class="mt-0.5 truncate text-[12.5px] font-semibold text-white">{viewer.workspace}</div>
+      <div class="mt-0.5 truncate text-[10px] text-fog-dim">{signedIn ? 'Synced to your account' : 'Public board · sign in to sync'}</div>
     </div>
 
-    <nav class="flex-1 overflow-y-auto px-3 pb-4 scrollbar-none">
+    <nav class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-4 scrollbar-none">
       {#each nav as group}
         <div class="mb-4">
-          <div class="mb-1.5 px-2 text-[9.5px] font-semibold uppercase tracking-[0.18em] text-fog-dim/80">{group.label}</div>
+          <div class="mb-1.5 px-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-fog-dim/80">{group.label}</div>
           {#each group.items as item}
             <a
               href={item.href}
-              class={`group mb-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[12.5px] transition ${active(item.href) ? 'bg-lime/[0.09] font-semibold text-lime ring-1 ring-inset ring-lime/15' : 'text-white/64 hover:bg-white/[0.04] hover:text-white/90'}`}
+              target={(item as { external?: boolean }).external ? '_blank' : undefined}
+              rel={(item as { external?: boolean }).external ? 'noopener noreferrer' : undefined}
+              class={`group mb-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] transition ${active(item.href) ? 'bg-lime/[0.09] font-semibold text-lime ring-1 ring-inset ring-lime/15' : 'text-white/64 hover:bg-white/[0.04] hover:text-white/90'}`}
             >
-              <item.icon size={15} strokeWidth={active(item.href) ? 2.2 : 1.8} class={active(item.href) ? 'text-lime' : 'text-fog-dim group-hover:text-white/80'} />
+              <item.icon size={16} strokeWidth={active(item.href) ? 2.2 : 1.8} class={active(item.href) ? 'text-lime' : 'text-fog-dim group-hover:text-white/80'} />
               <span class="flex-1 truncate">{item.label}</span>
               {#if (item as { live?: boolean }).live && liveCount > 0}
-                <span class="flex items-center gap-1 rounded-full bg-mint/12 px-1.5 py-0.5 text-[9px] font-bold text-mint">
+                <span class="flex items-center gap-1 rounded-full bg-mint/12 px-1.5 py-0.5 text-[9.5px] font-bold text-mint">
                   <span class="live-dot h-1 w-1 rounded-full bg-mint"></span>{item.badge}
                 </span>
               {:else if item.badge}
@@ -345,7 +334,7 @@
           onclick={() => (drawer = false)}
           class="mx-3 mb-2 flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5 text-[12.5px] font-semibold text-white/80"
         >
-          <Home size={15} class="text-fog-dim" /> Landing page
+          <LayoutDashboard size={15} class="text-fog-dim" /> Landing page
           <ArrowUpRight size={12} class="ml-auto text-fog-dim" />
         </a>
 
@@ -383,8 +372,8 @@
             <div class="mb-4">
               <div class="mb-1 px-2 text-[9.5px] font-semibold uppercase tracking-[0.18em] text-fog-dim">{group.label}</div>
               {#each group.items as item}
-                <a href={item.href} onclick={() => (drawer = false)} class={`mb-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-[13px] ${active(item.href) ? 'bg-lime/10 font-semibold text-lime' : 'text-white/70'}`}>
-                  <item.icon size={16} class={active(item.href) ? 'text-lime' : 'text-fog-dim'} />
+                <a href={item.href} target={(item as { external?: boolean }).external ? '_blank' : undefined} rel={(item as { external?: boolean }).external ? 'noopener noreferrer' : undefined} onclick={() => (drawer = false)} class={`mb-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-[13.5px] ${active(item.href) ? 'bg-lime/10 font-semibold text-lime' : 'text-white/70'}`}>
+                  <item.icon size={17} class={active(item.href) ? 'text-lime' : 'text-fog-dim'} />
                   {item.label}
                   {#if item.badge}<span class="num ml-auto rounded bg-white/5 px-1.5 py-0.5 text-[9.5px] text-fog">{item.badge}</span>{/if}
                 </a>
@@ -393,9 +382,14 @@
           {/each}
         </nav>
         <div class="border-t border-white/10 p-4 text-[11px] text-fog">
-          Signed in as <span class="text-white">{viewer.name}</span>
-          <div class="mt-1 text-[10px] text-fog-dim">{plan.name} · ₦{plan.priceNgn.toLocaleString('en-NG')}/mo</div>
-          <a href="/auth/logout" class="mt-2 inline-flex items-center gap-1 text-[10.5px] text-rose hover:underline"><LogOut size={11} /> Sign out</a>
+          {#if signedIn}
+            Signed in as <span class="text-white">{viewer.name}</span>
+            <div class="mt-1 text-[10px] text-fog-dim">{plan.name} · {plan.priceNgn ? `₦${plan.priceNgn.toLocaleString('en-NG')}/${planCadence}` : 'free access'}</div>
+            <a href="/auth/logout" class="mt-2 inline-flex items-center gap-1 text-[10.5px] text-rose hover:underline"><LogOut size={11} /> Sign out</a>
+          {:else}
+            <span class="text-white">Browsing as a guest</span>
+            <a href="/auth/login" class="mt-2 flex items-center gap-1 text-[11px] font-semibold text-lime hover:underline">Sign in to sync <ArrowUpRight size={11} /></a>
+          {/if}
         </div>
       </div>
     </div>
@@ -462,13 +456,37 @@
           {/if}
         </a>
         <ThemeToggle compact />
-        <button class="btn-icon relative shrink-0" aria-label="Notifications">
-          <Bell size={15} />
-          <span class="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-lime"></span>
-        </button>
-        <div class="hidden items-center gap-2 sm:flex">
-          <span class="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-mint to-sky text-[10px] font-bold text-pitch-950">{viewer.avatar}</span>
+        <div class="relative shrink-0">
+          <button
+            class="btn-icon relative"
+            aria-label="Board notifications"
+            aria-expanded={notificationsOpen}
+            onclick={() => (notificationsOpen = !notificationsOpen)}
+          >
+            <Bell size={15} />
+            {#if liveCount > 0}<span class="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-mint"></span>{/if}
+          </button>
+          {#if notificationsOpen}
+            <div class="animate-in absolute right-0 top-11 z-50 w-[310px] overflow-hidden rounded-2xl border border-white/10 bg-pitch-950/95 shadow-2xl backdrop-blur-xl">
+              <div class="flex items-center justify-between border-b border-white/[0.07] px-4 py-3">
+                <span class="text-[11px] font-semibold uppercase tracking-[0.14em] text-fog-dim">Board signals</span>
+                <span class="chip !px-2 !py-0.5 !text-[9.5px]">{liveCount} live</span>
+              </div>
+              {#each notifications as note}
+                <a href={note.href} onclick={() => (notificationsOpen = false)} class="flex gap-3 border-b border-white/[0.05] px-4 py-3 transition last:border-0 hover:bg-white/[0.04]">
+                  <span class={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${note.tone === 'mint' ? 'bg-mint' : note.tone === 'lime' ? 'bg-lime' : note.tone === 'amber' ? 'bg-amber' : note.tone === 'sky' ? 'bg-sky' : 'bg-fog-dim'}`}></span>
+                  <span class="min-w-0">
+                    <span class="block text-[12px] font-semibold leading-snug text-white">{note.title}</span>
+                    <span class="mt-0.5 block text-[10.5px] leading-relaxed text-fog-dim">{note.detail}</span>
+                  </span>
+                </a>
+              {/each}
+            </div>
+          {/if}
         </div>
+        <a href={signedIn ? '/settings' : '/auth/login'} class="hidden items-center gap-2 sm:flex" aria-label={signedIn ? 'Account settings' : 'Sign in'}>
+          <span class="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-mint to-sky text-[10px] font-bold text-pitch-950">{viewer.avatar}</span>
+        </a>
       </div>
     </header>
 
@@ -481,7 +499,7 @@
       <div class="flex items-center gap-4">
         <a href="/pricing" class="hover:text-white">₦1,000/week · ₦3,000/month</a>
         <a href="/workspace" class="hover:text-white">Methodology</a>
-        <span class="flex items-center gap-1 text-fog"><CircleHelp size={11} /> Support</span>
+        <a href="mailto:support@ewinproject.org" class="flex items-center gap-1 hover:text-white"><CircleHelp size={11} /> Support</a>
       </div>
     </footer>
   </div>

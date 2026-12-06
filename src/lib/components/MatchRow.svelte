@@ -2,15 +2,14 @@
   import { awayTeam, fixtureLeague, homeTeam } from '#lib/data/registry';
   import type { Fixture } from '#lib/types';
   import type { PredictionCard } from '#lib/snapshot';
-  import { formatKickoff } from '#lib/format';
+  import { formatDate, formatTime } from '#lib/format';
   import { ChevronRight, MapPin, Radio } from '@lucide/svelte';
   import TeamBadge from './TeamBadge.svelte';
   import SportGlyph from './SportGlyph.svelte';
   import KickoffClock from './KickoffClock.svelte';
   import TeamNameLink from './TeamNameLink.svelte';
   import ScoreProgression from './ScoreProgression.svelte';
-  import GradeBadge from './GradeBadge.svelte';
-  import { gradeSelection, type Grade } from '#lib/engine/grading';
+  import CallGrade from './CallGrade.svelte';
 
   let { fixture, prediction }: { fixture: Fixture; prediction: PredictionCard } = $props();
 
@@ -19,14 +18,16 @@
   const away = $derived(awayTeam(fixture));
   const live = $derived(fixture.status === 'live' || fixture.status === 'halftime');
   const finished = $derived(fixture.status === 'finished');
+  const paper = $derived(fixture.source === 'engine');
   const pick = $derived(prediction.valueBets[0]);
   const call = $derived(pick ?? (prediction.recommended?.selection ? prediction.recommended : null));
-  const callGrade = $derived<Grade>(
-    finished && call ? gradeSelection(fixture, call.marketId ?? '', call.selection) : null
-  );
-  const kickoffDate = $derived(new Date(fixture.kickoff));
-  const dayLabel = $derived(kickoffDate.toLocaleDateString('en-NG', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' }));
-  const timeLabel = $derived(kickoffDate.toLocaleTimeString('en-NG', { hour: '2-digit', minute: '2-digit', hour12: false }));
+  // Multi-call grading: a finished match keeps both its ticks and its crosses.
+  const gradedCalls = $derived([
+    ...(prediction?.valueBets ?? []).slice(0, 3).map((bet) => ({ marketId: bet.marketId, selection: bet.selection })),
+    ...(prediction?.recommended?.selection ? [{ marketId: '', selection: prediction.recommended.selection }] : [])
+  ]);
+  const timeLabel = $derived(formatTime(fixture.kickoff));
+  const dayLabel = $derived(formatDate(fixture.kickoff, { weekday: 'short', day: '2-digit', month: 'short' }));
 </script>
 
 <!--
@@ -34,7 +35,7 @@
   profile and carry a copy button, so the card cannot nest interactive
   elements. The whole card is still clickable via the details affordance.
 -->
-<div class={`group relative grid grid-cols-[46px_1fr_auto] items-start gap-2.5 border-b border-white/[0.045] px-3 py-3 transition hover:bg-white/[0.03] sm:grid-cols-[72px_1fr_150px_auto] sm:gap-3`}>
+<div class={`group relative grid grid-cols-[46px_1fr_auto] items-start gap-2.5 border-b border-white/[0.045] px-3 py-3 transition sm:grid-cols-[72px_1fr_150px_auto] sm:gap-3 ${paper ? 'paper-desk-row' : 'hover:bg-white/[0.03]'}`}>
   <!-- Date / status column -->
   <div class="min-w-0">
     {#if live}
@@ -57,6 +58,7 @@
       <SportGlyph sport={fixture.sport} size="xs" />
       <span class="h-2 w-1 shrink-0 rounded-full" style={`background:${league?.colour}`}></span>
       <span class="truncate font-semibold text-fog">{league?.name ?? fixture.leagueId}</span>
+      {#if paper}<span class="paper-desk-chip shrink-0 rounded-full border px-1.5 py-0.5 text-[8px] font-bold tracking-[0.08em]">Simulated · engine</span>{/if}
       {#if league?.country}<span class="shrink-0">· {league.country}</span>{/if}
       {#if fixture.round}<span class="hidden shrink-0 md:inline">· {fixture.round}</span>{/if}
     </div>
@@ -110,7 +112,7 @@
   <div class="flex items-center gap-2">
     <div class="min-w-[68px] text-right sm:min-w-[92px]">
       {#if pick}
-        <div class="flex items-center justify-end gap-1 truncate text-[9px] font-semibold uppercase tracking-wide text-fog-dim" title={pick.selection}>{pick.selection}<GradeBadge grade={callGrade} size="xs" /></div>
+        <div class="flex items-center justify-end gap-1 truncate text-[9px] font-semibold uppercase tracking-wide text-fog-dim" title={pick.selection}>{pick.selection}<CallGrade fixture={fixture} calls={gradedCalls} size="xs" /></div>
         <div class="num text-[13px] font-bold text-lime">{pick.odds.toFixed(2)}</div>
         <div class="num text-[10px] font-semibold text-mint">{(pick.modelProbability * 100).toFixed(0)}% · +{(pick.edge * 100).toFixed(1)}%</div>
       {:else}

@@ -1,17 +1,15 @@
 <script lang="ts">
-  import { LEAGUE_MAP } from '#lib/data/catalog';
   import { awayTeam, fixtureLeague, homeTeam } from '#lib/data/registry';
   import type { Fixture } from '#lib/types';
   import type { PredictionCard } from '#lib/snapshot';
-  import { countdown, formatDate, formatKickoff, formatTime } from '#lib/format';
+  import { formatDate, formatKickoff } from '#lib/format';
   import TeamBadge from './TeamBadge.svelte';
   import SportGlyph from './SportGlyph.svelte';
   import KickoffClock from './KickoffClock.svelte';
   import ProbabilityBar from './ProbabilityBar.svelte';
   import ScoreProgression from './ScoreProgression.svelte';
   import ConfidenceMeter from './ConfidenceMeter.svelte';
-  import GradeBadge from './GradeBadge.svelte';
-  import { gradeSelection, type Grade } from '#lib/engine/grading';
+  import CallGrade from './CallGrade.svelte';
 
   let { fixture, prediction, compact = false }: { fixture: Fixture; prediction: PredictionCard; compact?: boolean } = $props();
   const league = $derived(fixtureLeague(fixture));
@@ -19,17 +17,21 @@
   const away = $derived(awayTeam(fixture));
   const live = $derived(fixture.status === 'live' || fixture.status === 'halftime');
   const finished = $derived(fixture.status === 'finished');
+  const paper = $derived(fixture.source === 'engine');
   const topPick = $derived(prediction.valueBets[0]);
   const call = $derived(topPick ?? (prediction.recommended?.selection ? prediction.recommended : null));
-  const callGrade = $derived<Grade>(
-    finished && call ? gradeSelection(fixture, call.marketId ?? '', call.selection) : null
-  );
+  // Every published call is graded, so a finished match shows a green tick for
+  // the calls the models got right and a red cross for the ones they missed.
+  const gradedCalls = $derived([
+    ...prediction.valueBets.slice(0, 3).map((bet) => ({ marketId: bet.marketId, selection: bet.selection })),
+    ...(prediction.recommended?.selection ? [{ marketId: '', selection: prediction.recommended.selection }] : [])
+  ]);
 </script>
 
 <a
   href={`/fixtures/${fixture.id}`}
-  class="panel panel-hover group relative block overflow-hidden p-4"
-  aria-label={`${home.name} vs ${away.name} analysis`}
+  class={`panel panel-hover group relative block overflow-hidden p-4 ${paper ? 'paper-desk' : ''}`}
+  aria-label={`${home.name} vs ${away.name} analysis${paper ? ' (simulated engine fixture)' : ''}`}
 >
   <div class="mb-1 flex items-center justify-between gap-2">
     <div class="flex min-w-0 items-center gap-2">
@@ -52,6 +54,9 @@
   </div>
 
   <div class="mb-3 flex min-w-0 items-center gap-1 text-[10px] text-fog-dim">
+    {#if paper}
+      <span class="paper-desk-chip shrink-0 rounded-full border px-1.5 py-0.5 text-[8.5px] font-bold uppercase tracking-[0.08em]">Simulated · engine</span>
+    {/if}
     {#if league?.country}<span class="shrink-0">{league.country}</span>{/if}
     {#if fixture.round}<span class="shrink-0">·</span><span class="truncate">{fixture.round}</span>{/if}
     <span class="ml-auto shrink-0">{formatDate(fixture.kickoff, { weekday: 'short', day: '2-digit', month: 'short' })}</span>
@@ -89,7 +94,7 @@
       {#if topPick}
         <div class="line-clamp-2 text-[11.5px] font-semibold leading-snug text-white">{topPick.selection}</div>
         <div class="mt-0.5 flex items-center gap-1.5 text-[10px]">
-          <GradeBadge grade={callGrade} size="xs" />
+          <CallGrade fixture={fixture} calls={gradedCalls} size="xs" />
           <span class="num font-semibold text-lime">{topPick.odds.toFixed(2)}</span>
           <span class="text-fog-dim">·</span>
           <span class="num font-semibold text-mint">+{(topPick.edge * 100).toFixed(1)}% edge</span>

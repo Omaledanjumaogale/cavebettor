@@ -11,18 +11,24 @@
   import ConfidenceMeter from '#lib/components/ConfidenceMeter.svelte';
   import FormPills from '#lib/components/FormPills.svelte';
   import InstallApp from '#lib/components/InstallApp.svelte';
+  import { onMount } from 'svelte';
   import { fmtNgn, pct, signed } from '#lib/engine/core';
   import { formatDate, formatKickoff, relativeTime, countdown } from '#lib/format';
   import { LEAGUE_MAP, SPORT_MAP, TEAM_MAP } from '#lib/data/catalog';
+  import { hydrateSession, session } from '#lib/session.svelte';
 
   let { data } = $props();
+  onMount(() => void hydrateSession());
+  const greetingName = $derived(session.viewer?.name?.trim().split(/\s+/)[0] ?? '');
   const m = $derived(data.metrics);
   const labels = $derived(data.curve.map((p: any) => formatDate(p.date, { day: 'numeric', month: 'short', year: undefined })));
   const bankrollValues = $derived(data.curve.map((p: any) => p.bankrollNgn));
   const profitValues = $derived(data.curve.map((p: any) => p.bankrollNgn - m.startingBankrollNgn));
 
   const now = new Date();
-  const hour = now.getHours();
+  const hour = Number(
+    new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hour12: false, timeZone: 'Africa/Lagos' }).format(now)
+  );
   const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
 
   const sportColours: Record<string, string> = {
@@ -66,7 +72,9 @@
         <span class="h-1 w-1 rounded-full bg-fog-dim"></span>
         <span>Africa/Lagos</span>
       </div>
-      <h1 class="display text-[22px] font-bold tracking-tight text-white sm:text-[30px]">{greeting}, Omale.</h1>
+      <h1 class="display text-[23px] font-bold tracking-tight text-white sm:text-[31px]">
+        {greeting}{greetingName ? `, ${greetingName}` : ''}.
+      </h1>
       <p class="mt-1 max-w-2xl text-[12.5px] text-fog">
         {data.wire.total} fixtures on the wire from {data.wire.providerFixtures} provider rows across
         {Object.values(data.wire.sports).filter((n) => n > 0).length} sports. {data.wire.liveNow} live now,
@@ -141,7 +149,7 @@
           </span>
         </div>
         <h2 class="display mt-3 max-w-2xl text-[20px] font-bold leading-snug text-white sm:text-[23px]">
-          The market has {data.valueBets.length} <span class="text-gradient">actionable edges</span> right now. Your paper bankroll is {m.profitNgn >= 0 ? 'up' : 'down'}
+          The market has {data.valueBets.length} <span class="text-gradient">actionable edges</span> right now. The paper desk is {m.profitNgn >= 0 ? 'up' : 'down'}
           <span class="num text-lime">{fmtNgn(Math.abs(m.profitNgn), { compact: true })}</span>.
         </h2>
         <p class="mt-2 max-w-xl text-[12px] leading-relaxed text-fog">{data.brief.body}</p>
@@ -411,14 +419,14 @@
 
   <!-- League coverage -->
   <div class="panel p-4">
-    <SectionHeader title="League coverage" description="Every competition in the harmonised universe" eyebrow="Coverage" />
+    <SectionHeader title="League coverage" description="The competitions with the most fixtures on the wire right now" eyebrow="Coverage" />
     <div class="flex flex-wrap gap-1.5">
       {#each data.leagues as league}
         <a href={`/fixtures?league=${league.id}`} class="group flex items-center gap-2 rounded-lg border border-white/[0.07] bg-white/[0.02] px-2.5 py-1.5 text-[10.5px] text-fog transition hover:border-lime/25 hover:text-white">
           <SportGlyph sport={league.sport} size="xs" />
-          <span class="h-2 w-2 rounded-sm" style={`background:${league.colour}`}></span>
+          <span class="h-2 w-2 rounded-sm bg-lime/60"></span>
           {league.name}
-          <span class="text-fog-dim">{league.countryCode}</span>
+          {#if league.country}<span class="text-fog-dim">{league.country}</span>{/if}
           {#if league.fixtures > 0}<span class="num rounded bg-white/[0.06] px-1 text-[9px] text-white/60">{league.fixtures}</span>{/if}
         </a>
       {/each}

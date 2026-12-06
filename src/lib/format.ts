@@ -31,6 +31,22 @@ export function formatDate(iso: string, opts: Intl.DateTimeFormatOptions = {}): 
   }).format(new Date(iso));
 }
 
+/** Calendar day in the board timezone (Africa/Lagos), not the UTC calendar. */
+export function dateKey(iso: string | Date = new Date()): string {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: TZ,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).formatToParts(typeof iso === 'string' ? new Date(iso) : iso);
+  const part = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
+  return `${part('year')}-${part('month')}-${part('day')}`;
+}
+
+export function todayKey(now: number | Date = Date.now()): string {
+  return dateKey(typeof now === 'number' ? new Date(now) : now);
+}
+
 export function relativeTime(iso: string): string {
   const diff = Date.now() - new Date(iso).getTime();
   const mins = Math.round(diff / 60000);

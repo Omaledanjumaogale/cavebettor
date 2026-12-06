@@ -41,7 +41,7 @@
         {
           id: 'seed-3',
           title: 'Fixture-mode collectors by default',
-          body: 'Live scraping is opt-in and permission-aware. The default runtime validates normalisation using the local feature store, so the product is fully demonstrable without hitting third-party sites.',
+          body: 'Live scraping is opt-in and permission-aware. The default runtime normalises against the feature store that the provider collect job keeps warm, so every board is populated without touching third-party sites directly.',
           createdAt: new Date(Date.now() - 5 * 864e5).toISOString(),
           tag: 'Data'
         }

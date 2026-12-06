@@ -218,7 +218,7 @@
     </div>
   {:else}
     <div class="panel p-4">
-      <SectionHeader title="Feature flags" description="Changes apply to this demo session" eyebrow="Rollout" />
+      <SectionHeader title="Runtime flags" description="Read-only view of the deployment's compiled feature set" eyebrow="Rollout" />
       <div class="space-y-1.5">
         {#each Object.entries(flags) as [key, value]}
           <div class="flex items-center justify-between gap-3 rounded-xl border border-white/[0.05] bg-black/15 px-3 py-2.5">

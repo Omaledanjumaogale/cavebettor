@@ -4,6 +4,7 @@
   import Sparkline from '#lib/components/Sparkline.svelte';
   import SportGlyph from '#lib/components/SportGlyph.svelte';
   import LineChart from '#lib/components/LineChart.svelte';
+  import GradeBadge from '#lib/components/GradeBadge.svelte';
   import { fmtNgn, signed } from '#lib/engine/core';
   import { formatDate, relativeTime } from '#lib/format';
 
@@ -23,12 +24,12 @@
 <svelte:head><title>Paper desk — CaveBettor</title></svelte:head>
 
 <div class="space-y-4">
-  <div class="flex flex-wrap items-end justify-between gap-3">
+  <div class="paper-desk flex flex-wrap items-end justify-between gap-3 rounded-2xl border p-4 sm:p-5">
     <div>
-      <div class="mb-1 flex items-center gap-2 text-[10.5px] font-semibold uppercase tracking-[0.16em] text-lime"><WalletCards size={12} /> Paper desk</div>
-      <h1 class="display text-[22px] font-bold tracking-tight text-white sm:text-[26px]">Track the process, not the noise.</h1>
-      <p class="mt-1 max-w-2xl text-[12.5px] text-fog">
-        CaveBettor is not a sportsbook. This paper ledger records only the calls the board published, at the price it quoted, settled against the result the match lab shows — so the edge can be measured honestly.
+      <div class="mb-1 flex items-center gap-2 text-[10.5px] font-semibold uppercase tracking-[0.16em] text-amber"><WalletCards size={12} /> Simulated paper desk</div>
+      <h1 class="display text-[23px] font-bold tracking-tight text-white sm:text-[27px]">Track the process, not the noise.</h1>
+      <p class="mt-1 max-w-2xl text-[12.5px] leading-relaxed text-fog">
+        CaveBettor is not a sportsbook. This ledger records the calls the engine published for simulated fixtures, at the price it quoted, settled against the engine's final result — so the process can be measured without exposing real money.
       </p>
     </div>
     <div class="flex items-center gap-2">
@@ -46,7 +47,7 @@
       { label: 'Yield', value: `${signed(data.metrics.yield)}%`, sub: 'profit per stake', colour: '#a99bff' },
       { label: 'Open exposure', value: `${((data.summary.openStake / data.metrics.bankrollNgn) * 100).toFixed(1)}%`, sub: 'of bankroll at risk', colour: '#ff9f45' }
     ] as kpi}
-      <div class="panel p-3.5">
+      <div class="panel paper-desk p-3.5">
         <div class="stat-label">{kpi.label}</div>
         <div class="display num mt-1.5 text-[20px] font-bold" style={`color:${kpi.colour}`}>{kpi.value}</div>
         <div class="mt-0.5 text-[10px] text-fog-dim">{kpi.sub}</div>
@@ -55,8 +56,8 @@
   </div>
 
   <div class="grid gap-4 xl:grid-cols-3">
-    <div class="panel p-4 xl:col-span-2">
-      <SectionHeader title="Paper equity" description="90-day bankroll at ₦1.25m starting capital" eyebrow="Curve" />
+    <div class="panel paper-desk p-4 xl:col-span-2">
+      <SectionHeader title="Paper equity" description={`90-day bankroll from ${fmtNgn(data.metrics.startingBankrollNgn, { compact: true })} starting capital`} eyebrow="Curve" />
       <LineChart
         series={[{ name: 'Bankroll (₦)', values: data.curve.map((p: any) => p.bankrollNgn), colour: '#c9ff4d', area: true }]}
         labels={labels}
@@ -64,7 +65,7 @@
         yFormat={(v) => fmtNgn(v, { compact: true })}
       />
     </div>
-    <div class="panel p-4">
+    <div class="panel paper-desk p-4">
       <SectionHeader title="Discipline rules" description="How this ledger is managed" eyebrow="Policy" />
       <div class="space-y-2 text-[10.5px]">
         {#each [
@@ -88,7 +89,7 @@
     </div>
   </div>
 
-  <div class="panel overflow-hidden">
+  <div class="panel paper-desk overflow-hidden">
     <div class="flex flex-wrap items-center gap-2 px-4 pb-2 pt-4">
       <SectionHeader title="Selection ledger" description={`${data.bets.length} recorded selections`} eyebrow="Ledger" />
       <div class="ml-auto flex flex-wrap items-center gap-1.5">
@@ -123,9 +124,12 @@
               <td class="num text-right text-[10.5px] text-white/80">{fmtNgn(bet.stakeNgn)}</td>
               <td class={`num text-right text-[10.5px] font-semibold ${(bet.pnlNgn ?? 0) > 0 ? 'text-mint' : (bet.pnlNgn ?? 0) < 0 ? 'text-rose' : 'text-fog-dim'}`}>{bet.pnlNgn !== undefined ? fmtNgn(bet.pnlNgn) : '—'}</td>
               <td>
-                <span class={`chip !px-1.5 !py-0 !text-[8.5px] ${bet.status === 'won' ? 'chip-mint' : bet.status === 'lost' ? 'chip-rose' : bet.status === 'open' ? 'chip-amber' : ''}`}>
-                  {bet.status === 'open' ? 'open' : bet.status}
-                </span>
+                <div class="flex items-center gap-1">
+                  <GradeBadge grade={bet.status === 'won' || bet.status === 'lost' ? bet.status : null} size="xs" />
+                  <span class={`chip !px-1.5 !py-0 !text-[8.5px] ${bet.status === 'won' ? 'chip-mint' : bet.status === 'lost' ? 'chip-rose' : bet.status === 'open' ? 'chip-amber' : ''}`}>
+                    {bet.status === 'open' ? 'open' : bet.status}
+                  </span>
+                </div>
               </td>
               <td class="text-[9px] text-fog-dim">{relativeTime(bet.placedAt)}</td>
             </tr>
@@ -137,7 +141,7 @@
       <div class="px-4 py-10 text-center text-[11.5px] text-fog-dim">No selections match this filter.</div>
     {/if}
     <div class="border-t border-white/[0.06] px-4 py-3 text-[9.5px] text-fog-dim">
-      Prices are the best available at the time of recording. Settlement uses official results. Paper stakes are not real money.
+      Prices are the best available at the time of recording. Simulated fixtures settle on the engine's final result. Paper stakes are not real money.
     </div>
   </div>
 </div>

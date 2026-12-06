@@ -1,22 +1,29 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Settings, User, CreditCard, KeyRound, Database, Bell, ShieldCheck, Check, Save, ArrowUpRight, Eye, EyeOff, Sparkles, Lock, AlertTriangle, CircleHelp, Users, Copy, HandCoins } from '@lucide/svelte';
+  import { Settings, User, CreditCard, KeyRound, Database, Bell, ShieldCheck, Check, Save, ArrowUpRight, Sparkles, Lock, AlertTriangle, CircleHelp, Users, Copy, HandCoins, LogOut } from '@lucide/svelte';
   import SectionHeader from '#lib/components/SectionHeader.svelte';
   import InstallApp from '#lib/components/InstallApp.svelte';
-  import { DEMO_USER, SUBSCRIPTION_PLANS, DATA_SOURCES } from '#lib/data/catalog';
+  import { SUBSCRIPTION_PLANS, DATA_SOURCES } from '#lib/data/catalog';
+  import { hydrateSession, session } from '#lib/session.svelte';
   import { fmtNgn } from '#lib/engine/core';
   import { formatDate } from '#lib/format';
 
   let { data } = $props();
   let tab = $state<'profile' | 'billing' | 'connections' | 'sources' | 'preferences' | 'security'>('profile');
   let saved = $state('');
-  let showKeys = $state(false);
-  let keys = $state<Record<string, string>>({});
-  // Not the demo identity: the signed-in viewer is fetched on mount so a
-  // second member never sees a pre-filled profile belonging to someone else.
-  let profile = $state({ name: '', email: '', workspace: DEMO_USER.workspace, timezone: DEMO_USER.timezone });
+  let deleteOpen = $state(false);
+  // The signed-in viewer is hydrated from the shared session so a second member
+  // never sees a pre-filled profile belonging to someone else.
+  let profile = $state({ name: '', email: '', workspace: '', timezone: 'Africa/Lagos' });
   let prefs = $state({ currency: 'NGN', oddsFormat: 'decimal', staking: 'quarter', minEdge: 2.5, maxStake: 5, notifyValue: true, notifyResults: true, notifyDrift: true, dailyBrief: true });
+  // Paper-desk guardrails. Stored per account once the account API is wired;
+  // until then they persist in this browser exactly like the other prefs.
+  let limits = $state({ daily: 50000, weekly: 200000 });
   let loading = $state(false);
+  // `data` is server-loaded once per navigation, so binding it here is intentional.
+  // eslint-disable-next-line svelte/state-referenced-locally
+  // `data` is server-loaded once per navigation, so binding it here is intentional.
+  // eslint-disable-next-line svelte/state-referenced-locally
   let referral = $state(data.referrals as import('#lib/server/referrals').ReferralSummary | null);
   let referralMessage = $state('');
   let billingMessage = $state('');
@@ -57,6 +64,23 @@
   }
   let wallet = $state<WalletStatus | null>(null);
   let guidance = $state<string[]>([]);
+
+  interface EcosystemStatus {
+    hub: { ok: boolean; status: string; latencyMs: number; url: string };
+    gurubot: { ok: boolean; status: string; version: string; latencyMs: number; url: string };
+    convex: { configured: boolean };
+    wallet: { configured: boolean };
+  }
+  let ecosystemStatus = $state<EcosystemStatus | null>(null);
+
+  async function refreshEcosystem() {
+    try {
+      const res = await fetch('/api/ecosystem/status');
+      if (res.ok) ecosystemStatus = (await res.json()) as EcosystemStatus;
+    } catch {
+      ecosystemStatus = null;
+    }
+  }
 
   const weeklyPlan = $derived(SUBSCRIPTION_PLANS.find((p) => p.interval === 'week') ?? SUBSCRIPTION_PLANS[1]);
   const monthlyPlan = $derived(SUBSCRIPTION_PLANS[1]);
@@ -130,7 +154,7 @@
     { id: 'oddsApi', label: 'The Odds API', env: 'THE_ODDS_API_KEY', configured: data.keys.oddsApi, hint: 'Bookmaker prices and movement' },
     { id: 'sportsdb', label: 'TheSportsDB', env: 'SPORTSDB_KEY', configured: data.keys.sportsdb, hint: 'Badges, venues and schedules' },
     { id: 'balldontlie', label: 'BallDontLie', env: 'BALLDONTLIE_KEY', configured: data.keys.balldontlie, hint: 'NBA box scores and availability' },
-    { id: 'llm', label: 'LLM analyst', env: 'OPENAI_API_KEY', configured: data.keys.llm, hint: 'Grounded narrative match reports' },
+    { id: 'llm', label: 'Match analyst fallback', env: 'AGNES_AI_KEY', configured: data.keys.llm, hint: 'Used only when GuruBot is unreachable' },
     { id: 'paystack', label: 'Paystack', env: 'PAYSTACK_SECRET_KEY', configured: data.keys.paystack, hint: 'NGN subscription checkout' }
   ]);
 
@@ -138,29 +162,26 @@
     try {
       const raw = localStorage.getItem('cavebettor.prefs');
       if (raw) prefs = { ...prefs, ...JSON.parse(raw) };
-      const p = localStorage.getItem('cavebettor.profile');
-      if (p) profile = { ...profile, ...JSON.parse(p) };
-      const k = localStorage.getItem('cavebettor.demoKeys');
-      if (k) keys = JSON.parse(k);
+      const storedLimits = localStorage.getItem('cavebettor.limits');
+      if (storedLimits) limits = { ...limits, ...JSON.parse(storedLimits) };
+      const storedProfile = localStorage.getItem('cavebettor.profile');
+      if (storedProfile) profile = { ...profile, ...JSON.parse(storedProfile) };
     } catch {
-      /* ignore */
+      /* storage can be blocked; the defaults still render */
     }
     // The account identity always comes from the server session.
-    try {
-      const res = await fetch('/api/me');
-      const body = await res.json();
-      if (body?.signedIn && body.viewer) {
-        profile = {
-          name: body.viewer.name ?? '',
-          email: body.viewer.email ?? '',
-          workspace: profile.workspace || DEMO_USER.workspace,
-          timezone: profile.timezone || DEMO_USER.timezone
-        };
-      }
-    } catch {
-      /* offline — the empty form is harmless */
+    await hydrateSession();
+    const viewer = session.viewer;
+    if (viewer) {
+      profile = {
+        name: viewer.name ?? '',
+        email: viewer.email ?? '',
+        workspace: viewer.workspace || 'CaveBettor',
+        timezone: profile.timezone || 'Africa/Lagos'
+      };
     }
     refreshWallet();
+    refreshEcosystem();
   });
 
   function flash(label: string) {
@@ -171,17 +192,9 @@
   function savePrefs() {
     try {
       localStorage.setItem('cavebettor.prefs', JSON.stringify(prefs));
+      localStorage.setItem('cavebettor.limits', JSON.stringify(limits));
       localStorage.setItem('cavebettor.profile', JSON.stringify(profile));
-      flash('Preferences saved in this browser');
-    } catch {
-      flash('Could not access local storage');
-    }
-  }
-
-  function saveKeys() {
-    try {
-      localStorage.setItem('cavebettor.demoKeys', JSON.stringify(keys));
-      flash('Demo vault saved locally — live calls use server environment variables');
+      flash('Preferences and limits saved');
     } catch {
       flash('Could not access local storage');
     }
@@ -428,29 +441,23 @@
         </div>
       {:else if tab === 'connections'}
         <div class="panel p-4">
-          <SectionHeader title="API connections" description="Server-side environment variables are the source of truth. This demo vault never calls providers." eyebrow="Integrations" />
-          <div class="mb-3 flex items-center justify-between">
-            <span class="text-[10px] text-fog-dim">{keyRows.filter((k) => k.configured).length} of {keyRows.length} configured</span>
-            <button onclick={() => (showKeys = !showKeys)} class="btn btn-ghost !px-2.5 !py-1.5 text-[9.5px]">{#if showKeys}<EyeOff size={11} /> Hide values{:else}<Eye size={11} /> Show demo values{/if}</button>
+          <SectionHeader title="API connections" description="Live state of the server-side connectors" eyebrow="Integrations" />
+          <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <span class="text-[10px] text-fog-dim">{keyRows.filter((k) => k.configured).length} of {keyRows.length} connectors configured</span>
+            <a href="https://dash.cloudflare.com/?to=/:account/workers-and-pages" target="_blank" rel="noopener" class="btn btn-ghost !px-2.5 !py-1.5 text-[9.5px]"><Lock size={11} /> Manage secrets <ArrowUpRight size={10} /></a>
           </div>
           <div class="space-y-2">
             {#each keyRows as row}
-              <div class="rounded-xl border border-white/[0.06] bg-black/15 p-3">
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <div class="text-[11px] font-semibold text-white">{row.label}</div>
-                    <div class="text-[9px] text-fog-dim">{row.hint} · <span class="font-mono">{row.env}</span></div>
-                  </div>
-                  <span class={`chip !px-1.5 !py-0 !text-[8px] ${row.configured ? 'chip-mint' : 'chip-amber'}`}>{row.configured ? 'configured' : 'not set'}</span>
+              <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.06] bg-black/15 px-3 py-2.5">
+                <div class="min-w-0">
+                  <div class="text-[11px] font-semibold text-white">{row.label}</div>
+                  <div class="text-[9px] text-fog-dim">{row.hint} · <span class="font-mono">{row.env}</span></div>
                 </div>
-                <input class="input mt-2 !py-1.5 font-mono text-[10px]" type={showKeys ? 'text' : 'password'} placeholder={row.configured ? '•••••••••••• (server env)' : `Paste ${row.env} for local demo`} bind:value={keys[row.id]} />
+                <span class={`chip !px-1.5 !py-0 !text-[8px] ${row.configured ? 'chip-mint' : 'chip-amber'}`}>{row.configured ? 'configured' : 'not set'}</span>
               </div>
             {/each}
           </div>
-          <div class="mt-3 flex flex-wrap items-center justify-between gap-2">
-            <p class="max-w-md text-[9px] leading-relaxed text-fog-dim"><Lock size={9} class="mr-1 inline" /> Production keys are stored as Cloudflare/Convex environment secrets. The browser demo vault is for testing only and is never sent to a provider.</p>
-            <button onclick={saveKeys} class="btn btn-primary !py-2 text-[11px]"><Save size={12} /> Save demo vault</button>
-          </div>
+          <p class="mt-3 max-w-xl text-[9px] leading-relaxed text-fog-dim"><Lock size={9} class="mr-1 inline" /> Provider keys live in the Cloudflare Worker secrets store and are never rendered to a browser. To add or rotate one, open the Worker variables in Cloudflare and redeploy.</p>
         </div>
 
         <div class="space-y-3">
@@ -466,21 +473,50 @@
                 <span>App descriptor</span>
                 <a class="font-mono text-[9.5px] text-lime hover:underline" href="/.well-known/ewin-app.json">/.well-known/ewin-app.json</a>
               </div>
-              <a class="btn btn-ghost w-full !py-2 text-[11px]" href={data.ecosystem?.hubUrl ?? 'https://ewinproject.org'} target="_blank" rel="noopener">
-                Open the E-WIN Project hub <ArrowUpRight size={12} />
-              </a>
+              <div class="flex items-center justify-between gap-2 rounded-xl border border-white/[0.06] bg-black/15 px-3 py-2">
+                <span>Central hub</span>
+                {#if ecosystemStatus}
+                  <span class={`chip !text-[8.5px] ${ecosystemStatus.hub.ok ? 'chip-mint' : 'chip-rose'}`}>{ecosystemStatus.hub.ok ? `online · ${ecosystemStatus.hub.latencyMs}ms` : ecosystemStatus.hub.status}</span>
+                {:else}
+                  <span class="chip !text-[8.5px]">checking…</span>
+                {/if}
+              </div>
+              <div class="flex items-center justify-between gap-2 rounded-xl border border-white/[0.06] bg-black/15 px-3 py-2">
+                <span>Central wallet</span>
+                <span class={`chip !text-[8.5px] ${data.ecosystem?.sso ? 'chip-mint' : 'chip-amber'}`}>{data.ecosystem?.sso ? 'connected' : 'not configured'}</span>
+              </div>
+              <div class="flex items-center justify-between gap-2 rounded-xl border border-white/[0.06] bg-black/15 px-3 py-2">
+                <span>GuruBot analyst</span>
+                {#if ecosystemStatus}
+                  <span class={`chip !text-[8.5px] ${ecosystemStatus.gurubot.ok ? 'chip-mint' : 'chip-rose'}`}>{ecosystemStatus.gurubot.ok ? `online · v${ecosystemStatus.gurubot.version}` : ecosystemStatus.gurubot.status}</span>
+                {:else}
+                  <span class="chip !text-[8.5px]">checking…</span>
+                {/if}
+              </div>
+              <div class="grid gap-2 sm:grid-cols-2">
+                <a class="btn btn-ghost !py-2 text-[11px]" href={data.ecosystem?.hubUrl ?? 'https://ewinproject.org'} target="_blank" rel="noopener">
+                  E-WIN hub <ArrowUpRight size={12} />
+                </a>
+                <a class="btn btn-ghost !py-2 text-[11px]" href="https://gurubot.ewinproject.org" target="_blank" rel="noopener">
+                  GuruBot <ArrowUpRight size={12} />
+                </a>
+              </div>
             </div>
           </div>
         </div>
 
         <div class="panel p-4">
-          <SectionHeader title="LLM analyst" description="Grounded narrative generation" eyebrow="AI" />
+          <SectionHeader title="Match analyst" description="GuruBot writes the narrative from verified model numbers" eyebrow="AI" />
           <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-violet/15 bg-violet/[0.05] p-3">
             <div class="flex items-center gap-2.5">
               <span class="flex h-8 w-8 items-center justify-center rounded-lg border border-violet/25 bg-violet/10 text-violet"><Sparkles size={14} /></span>
-              <div><div class="text-[11px] font-semibold text-white">Match analyst</div><div class="text-[9px] text-fog-dim">Uses verified model numbers only · falls back to deterministic templates</div></div>
+              <div><div class="text-[11px] font-semibold text-white">GuruBot match analyst</div><div class="text-[9px] text-fog-dim">E-WIN ecosystem AI · grounded fallback when offline</div></div>
             </div>
-            <span class={`chip !text-[8.5px] ${data.keys.llm ? 'chip-mint' : 'chip-sky'}`}>{data.keys.llm ? 'LLM active' : 'Grounded fallback'}</span>
+            {#if ecosystemStatus}
+              <span class={`chip !text-[8.5px] ${ecosystemStatus.gurubot.ok ? 'chip-mint' : 'chip-sky'}`}>{ecosystemStatus.gurubot.ok ? `v${ecosystemStatus.gurubot.version} online` : 'Grounded fallback'}</span>
+            {:else}
+              <span class="chip !text-[8.5px]">checking…</span>
+            {/if}
           </div>
         </div>
       {:else if tab === 'sources'}
@@ -524,30 +560,45 @@
               </label>
             {/each}
           </div>
-          <div class="mt-3 flex justify-end"><button onclick={savePrefs} class="btn btn-primary !py-2 text-[11px]"><Save size={12} /> Save preferences</button></div>
+          <div class="mt-3 flex justify-end"><button onclick={savePrefs} class="btn btn-primary !py-2 text-[11px]"><Save size={12} /> Save preferences & limits</button></div>
         </div>
       {:else}
         <div class="panel p-4">
-          <SectionHeader title="Security & access" description="Protect the workspace" eyebrow="Security" />
+          <SectionHeader title="Security & access" description="The identity and devices behind this session" eyebrow="Security" />
           <div class="space-y-2">
-            {#each [
-              { title: 'Two-factor authentication', detail: 'TOTP via authenticator app', action: 'Enable' },
-              { title: 'Active sessions', detail: '2 devices · Lagos and London', action: 'Review' },
-              { title: 'API tokens', detail: '1 token · created 42 days ago', action: 'Rotate' },
-              { title: 'Audit log', detail: 'Every model, key and billing change', action: 'View' }
-            ] as row}
-              <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.06] bg-black/15 p-3">
-                <div><div class="text-[11px] font-semibold text-white">{row.title}</div><div class="text-[9px] text-fog-dim">{row.detail}</div></div>
-                <button class="btn btn-ghost !px-2.5 !py-1.5 text-[9.5px]">{row.action}</button>
+            <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.06] bg-black/15 p-3">
+              <div>
+                <div class="text-[11px] font-semibold text-white">Sign-in method</div>
+                <div class="text-[9px] text-fog-dim">
+                  {#if session.viewer?.provider === 'ewin'}E-WIN single sign-on{:else if session.viewer?.provider === 'google'}Google{:else if session.viewer?.provider === 'github'}GitHub{:else if session.viewer}Email and password{:else}Not signed in{/if}
+                </div>
               </div>
-            {/each}
+              <span class={`chip !px-2 !py-0.5 !text-[9px] ${session.signedIn ? 'chip-mint' : 'chip-amber'}`}>{session.signedIn ? 'Verified' : 'Guest'}</span>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.06] bg-black/15 p-3">
+              <div>
+                <div class="text-[11px] font-semibold text-white">Device slot</div>
+                <div class="text-[9px] text-fog-dim">{wallet?.devices ? `${wallet.devices.active} of ${wallet.devices.max} devices active` : 'Managed by the E-WIN central wallet'}</div>
+              </div>
+              <button onclick={refreshWallet} class="btn btn-ghost !px-2.5 !py-1.5 text-[9.5px]" disabled={loading}>Refresh</button>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.06] bg-black/15 p-3">
+              <div>
+                <div class="text-[11px] font-semibold text-white">Sign out everywhere</div>
+                <div class="text-[9px] text-fog-dim">Ends this browser session and returns to the public board</div>
+              </div>
+              <a href="/auth/logout" class="btn btn-ghost !px-2.5 !py-1.5 text-[9.5px]" class:pointer-events-none={!session.signedIn} class:opacity-40={!session.signedIn}><LogOut size={10} /> Sign out</a>
+            </div>
+            <p class="text-[9px] leading-relaxed text-fog-dim">
+              Two-factor authentication is enforced by your E-WIN identity provider, so there is no separate CaveBettor password to protect.
+            </p>
           </div>
         </div>
         <div class="panel border-rose/20 p-4">
           <SectionHeader title="Responsible play" description="Hard limits on the paper desk" eyebrow="Guardrails" />
           <div class="grid gap-3 sm:grid-cols-2">
-            <div><label class="label" for="daily">Daily loss limit (₦)</label><input id="daily" class="input" type="number" value="50000" /></div>
-            <div><label class="label" for="weekly">Weekly loss limit (₦)</label><input id="weekly" class="input" type="number" value="200000" /></div>
+            <div><label class="label" for="daily">Daily loss limit (₦)</label><input id="daily" class="input" type="number" bind:value={limits.daily} /></div>
+            <div><label class="label" for="weekly">Weekly loss limit (₦)</label><input id="weekly" class="input" type="number" bind:value={limits.weekly} /></div>
           </div>
           <div class="mt-3 flex items-start gap-2 rounded-lg border border-amber/20 bg-amber/[0.06] p-2.5 text-[9.5px] leading-relaxed text-amber">
             <AlertTriangle size={12} class="mt-0.5 shrink-0" />
@@ -555,10 +606,26 @@
           </div>
           <div class="mt-3 flex justify-between">
             <a href="/workspace" class="btn btn-ghost !py-2 text-[10.5px]"><CircleHelp size={11} /> Methodology</a>
-            <button class="btn !bg-rose/15 !text-rose !py-2 text-[10.5px]" onclick={() => flash('Account deletion requires email confirmation — demo only')}>Delete workspace</button>
+            <button class="btn !bg-rose/15 !text-rose !py-2 text-[10.5px]" onclick={() => (deleteOpen = true)}>Request account deletion</button>
           </div>
         </div>
       {/if}
     </div>
   </div>
 </div>
+
+{#if deleteOpen}
+  <div class="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4 backdrop-blur-sm">
+    <div class="panel-solid w-full max-w-md p-5">
+      <div class="flex items-center gap-2 text-[13px] font-semibold text-rose"><AlertTriangle size={15} /> Request account deletion</div>
+      <p class="mt-2 text-[12px] leading-relaxed text-fog">
+        Deletion is performed by the E-WIN central identity service, because one E-WIN account signs in to every CaveBettor and ecosystem app.
+        Continue to the E-WIN account page to confirm, or cancel to stay signed in.
+      </p>
+      <div class="mt-4 flex flex-wrap justify-end gap-2">
+        <button class="btn btn-ghost !py-2 text-[11.5px]" onclick={() => (deleteOpen = false)}>Cancel</button>
+        <a class="btn btn-primary !py-2 text-[11.5px]" href={`${data.ecosystem?.hubUrl ?? 'https://ewinproject.org'}/account`} target="_blank" rel="noopener" onclick={() => (deleteOpen = false)}>Open E-WIN account <ArrowUpRight size={11} /></a>
+      </div>
+    </div>
+  </div>
+{/if}
