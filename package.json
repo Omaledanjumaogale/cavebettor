@@ -6,7 +6,7 @@
   "description": "CaveBettor â€” harmonised sports prediction, odds intelligence and bankroll analytics workspace.",
   "scripts": {
     "dev": "vite dev",
-    "build": "node scripts/write-build-info.mjs && node scripts/fetch-r2-snapshot.mjs && npx tsx scripts/build-board-bundle.mjs && vite build && npm run verify:static",
+    "build": "node scripts/write-build-info.mjs && node scripts/fetch-r2-snapshot.mjs && npx tsx scripts/build-board-bundle.mjs && vite build && npm run verify:static && npm run production:deploy",
     "preview": "vite preview",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "test": "vitest run",
@@ -22,7 +22,6 @@
     "config:check": "node scripts/verify-wrangler-config.mjs",
     "production:verify": "node scripts/verify-production.mjs",
     "deploy:cloudflare": "npm run build && wrangler deploy",
-    "deploy:pages": "npm run build && wrangler pages deploy .svelte-kit/cloudflare --project-name cavebettor --branch main",
     "ci": "npm run assets:unique && npm run assets:check && npm run pwa:verify && npm run config:check && npm run check && npm test && npm run build",
     "pwa:icons": "node scripts/build-pwa-icons.mjs",
     "pwa:screenshots": "node scripts/capture-pwa-screenshots.mjs",
@@ -31,7 +30,8 @@
     "audit:totals": "tsx scripts/audit/totals-backtest.ts",
     "audit:schedule": "node scripts/audit/schedule-order.mjs",
     "audit:pwa": "node scripts/audit/pwa-runtime.mjs",
-    "ci:install": "node scripts/install-ci.mjs"
+    "ci:install": "node scripts/install-ci.mjs",
+    "production:deploy": "node scripts/verify-production.mjs --wait-for-build"
   },
   "devDependencies": {
     "@sveltejs/adapter-cloudflare": "^7.2.10",

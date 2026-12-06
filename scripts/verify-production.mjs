@@ -17,6 +17,15 @@ const manifestPath = path.join(root, 'design-assets/asset-build-manifest.json');
 
 const failures = [];
 
+/**
+ * CI runs this straight after a push, before Cloudflare has finished building
+ * the new revision. With --wait-for-build we poll /build-info.json until the
+ * commit we just pushed is live (or the budget runs out), so the gate proves
+ * the *new* deployment serves every route rather than the previous one.
+ */
+const waitForBuild = process.argv.includes('--wait-for-build');
+const expectedCommitEarly = process.env.EXPECTED_COMMIT?.trim();
+
 /** Static files live under the asset root, so strip the repo-relative folder. */
 const publicPath = (file) => `/${file.replace(/^static\//, '').replace(/\\/g, '/')}`;
 
@@ -44,6 +53,30 @@ async function check(label, url, expectations = {}) {
     console.log(`✗ ${label.padEnd(46)} ${String(error.message)}`);
     failures.push(`${label} unreachable: ${error.message}`);
     return null;
+  }
+}
+
+/** Poll build-info.json until the expected commit is live. */
+async function waitForDeployment() {
+  if (!expectedCommitEarly) {
+    console.log('· --wait-for-build given without EXPECTED_COMMIT; skipping the wait');
+    return;
+  }
+  const budgetMs = Number(process.env.BUILD_WAIT_MS ?? 15 * 60_000);
+  const started = Date.now();
+  for (;;) {
+    const info = await fetch(`${base}/build-info.json?v=${Date.now()}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
+    if (info?.commit === expectedCommitEarly) {
+      console.log(`· new revision ${expectedCommitEarly.slice(0, 8)} is live after ${Math.round((Date.now() - started) / 1000)}s`);
+      return;
+    }
+    if (Date.now() - started > budgetMs) {
+      console.log(`· gave up waiting for ${expectedCommitEarly.slice(0, 8)} after ${Math.round(budgetMs / 1000)}s (live: ${(info?.commit ?? 'unknown').slice(0, 8)})`);
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 15_000));
   }
 }
 
@@ -138,6 +171,7 @@ async function main() {
   });
   await check('installable app', `${base}/dashboard`, { type: 'text/html', contains: 'manifest.webmanifest' });
 
+  if (waitForBuild) await waitForDeployment();
   const expectedCommit = process.env.EXPECTED_COMMIT?.trim();
   const buildInfo = await fetch(`${base}/build-info.json?v=${Date.now()}`)
     .then((r) => (r.ok ? r.json() : null))

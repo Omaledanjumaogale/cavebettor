@@ -126,12 +126,16 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
-      - name: Verify the production deployment
-        if: steps.creds.outputs.ready == 'true'
-        run: npm run production:verify
+      # Push-to-deploy belongs to Workers Builds, which runs after this job.
+      # Waiting for the new revision here is a best-effort smoke test; the
+      # authoritative gate is the verify-cloudflare job below.
+      - name: Wait for the Cloudflare build, then verify production
+        if: steps.creds.outputs.ready == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: npm run production:deploy
         env:
           PRODUCTION_URL: https://cavebettor.ewinproject.org
           EXPECTED_COMMIT: ${{ github.sha }}
+          BUILD_WAIT_MS: "480000"
 
   verify-cloudflare:
     name: Verify Cloudflare auto-deploy
