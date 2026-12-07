@@ -93,13 +93,21 @@ function cacheable(response) {
   return response && response.ok && response.status === 200 && response.type !== 'opaque' && !response.headers.get('set-cookie');
 }
 
+/**
+ * How long a navigation waits for the network before the offline notice takes
+ * over. Render-heavy pages cold-start a Cloudflare isolate in 1.3–2.1 s and the
+ * browser's own `no-cache` revalidation adds the rest, so a tighter timer made
+ * a healthy network look like an outage.
+ */
+const NAVIGATION_TIMEOUT_MS = 12000;
+
 async function networkFirstNavigation(request, store) {
   const cache = await caches.open(PAGE_CACHE);
   try {
     // `no-cache` forces revalidation, so a navigation never resolves from the
     // browser's own HTTP cache while offline — that is how a workspace page
     // used to sneak back in and hide the offline notice.
-    const response = await withTimeout(fetch(request, { cache: 'no-cache' }), 4500);
+    const response = await withTimeout(fetch(request, { cache: 'no-cache' }), NAVIGATION_TIMEOUT_MS);
     if (store && cacheable(response)) cache.put(request, response.clone()).catch(() => {});
     return response;
   } catch {
