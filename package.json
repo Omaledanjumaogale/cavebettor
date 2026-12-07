@@ -30,7 +30,6 @@
     "audit:totals": "tsx scripts/audit/totals-backtest.ts",
     "audit:schedule": "node scripts/audit/schedule-order.mjs",
     "audit:pwa": "node scripts/audit/pwa-runtime.mjs",
-    "ci:install": "node scripts/install-ci.mjs",
     "production:deploy": "node scripts/verify-production.mjs --wait-for-build"
   },
   "devDependencies": {

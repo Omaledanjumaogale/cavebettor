@@ -18,6 +18,30 @@ const manifestPath = path.join(root, 'design-assets/asset-build-manifest.json');
 const failures = [];
 
 /**
+ * A Worker that has just been promoted can answer 503 while its isolate warms,
+ * and the edge occasionally serves a stale negative. Retry a failed probe with
+ * backoff before reporting it so one cold request cannot fail the whole gate.
+ */
+async function fetchTolerant(url, options = {}) {
+  let lastError;
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    try {
+      const res = await fetch(url, { ...options, cache: 'no-store' });
+      if (res.status >= 500) {
+        lastError = new Error(`HTTP ${res.status}`);
+        await new Promise((resolve) => setTimeout(resolve, 1500 * (attempt + 1)));
+        continue;
+      }
+      return res;
+    } catch (error) {
+      lastError = error;
+      await new Promise((resolve) => setTimeout(resolve, 1500 * (attempt + 1)));
+    }
+  }
+  throw lastError ?? new Error('unreachable');
+}
+
+/**
  * CI runs this straight after a push, before Cloudflare has finished building
  * the new revision. With --wait-for-build we poll /build-info.json until the
  * commit we just pushed is live (or the budget runs out), so the gate proves
@@ -31,7 +55,7 @@ const publicPath = (file) => `/${file.replace(/^static\//, '').replace(/\\/g, '/
 
 async function check(label, url, expectations = {}) {
   try {
-    const res = await fetch(url, { redirect: 'manual' });
+    const res = await fetchTolerant(url, { redirect: 'manual' });
     const contentType = res.headers.get('content-type') ?? '';
     const redirected = res.status >= 300 && res.status < 400;
     const ok = expectations.allow404
@@ -65,7 +89,7 @@ async function waitForDeployment() {
   const budgetMs = Number(process.env.BUILD_WAIT_MS ?? 15 * 60_000);
   const started = Date.now();
   for (;;) {
-    const info = await fetch(`${base}/build-info.json?v=${Date.now()}`)
+    const info = await fetchTolerant(`${base}/build-info.json?v=${Date.now()}`)
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null);
     if (info?.commit === expectedCommitEarly) {
@@ -173,7 +197,7 @@ async function main() {
 
   if (waitForBuild) await waitForDeployment();
   const expectedCommit = process.env.EXPECTED_COMMIT?.trim();
-  const buildInfo = await fetch(`${base}/build-info.json?v=${Date.now()}`)
+  const buildInfo = await fetchTolerant(`${base}/build-info.json?v=${Date.now()}`)
     .then((r) => (r.ok ? r.json() : null))
     .catch(() => null);
   if (buildInfo?.commit) {
