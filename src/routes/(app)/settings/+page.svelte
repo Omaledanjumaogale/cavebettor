@@ -129,7 +129,7 @@
       const res = await fetch('/api/billing/checkout', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email: account.email, interval })
+        body: JSON.stringify({ email: session.viewer?.email ?? '', interval })
       });
       const body = await res.json();
       billingMessage = body.message ?? (res.ok ? 'Checkout ready.' : 'Checkout unavailable.');

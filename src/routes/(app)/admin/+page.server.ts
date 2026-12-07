@@ -30,26 +30,48 @@ export const load: PageServerLoad = async ({ locals }) => {
     retentionHours: FINISHED_TTL_MS / 3_600_000,
     archiveDays: Math.round(SETTLEMENT_TTL_MS / 86_400_000)
   };
-  const users = [
-    { name: 'Omale Danjuma', email: 'omale@cavebettor.ng', plan: 'Pro', status: 'active', workspace: 'Lagos Value Desk', joined: '2025-08-14', apiCalls: 18420 },
-    { name: 'Amara Eze', email: 'amara@cavebettor.ng', plan: 'Pro', status: 'active', workspace: 'Lagos Value Desk', joined: '2025-09-02', apiCalls: 9120 },
-    { name: 'Tunde Balogun', email: 'tunde@cavebettor.ng', plan: 'Pro', status: 'active', workspace: 'Abuja Analytics', joined: '2025-10-11', apiCalls: 6420 },
-    { name: 'Chidi Okonkwo', email: 'chidi@example.ng', plan: 'Pro', status: 'trialing', workspace: 'Port Harcourt Desk', joined: '2026-01-22', apiCalls: 2140 },
-    { name: 'Fatima Bello', email: 'fatima@example.ng', plan: 'Starter', status: 'active', workspace: 'Kano Research', joined: '2026-02-03', apiCalls: 182 },
-    { name: 'Kwame Mensah', email: 'kwame@example.gh', plan: 'Pro', status: 'past_due', workspace: 'Accra Value', joined: '2025-12-08', apiCalls: 3210 },
-    { name: 'Zainab Musa', email: 'zainab@example.ng', plan: 'Pro', status: 'active', workspace: 'Lagos Syndicate', joined: '2025-11-19', apiCalls: 24800 },
-    { name: 'Segun Adeyemi', email: 'segun@example.ng', plan: 'Pro', status: 'cancelled', workspace: 'Ibadan Quant', joined: '2025-07-01', apiCalls: 440 }
-  ];
-
-  const liveUsers = overview?.users?.map((u: any) => ({
-    name: u.name,
-    email: u.email,
-    plan: u.role === 'super_admin' ? 'Owner' : 'Pro',
-    status: 'active',
-    workspace: u.workspace,
-    joined: new Date(u.createdAt).toISOString().slice(0, 10),
-    apiCalls: 0
+  // Account truth comes from Convex only. When the sync secret or the
+  // deployment is unavailable the console says so rather than inventing rows.
+  const subscriptionsByUser = new Map<string, any>((overview?.subscriptions ?? []).map((s: any) => [s.userId, s]));
+  const users = (overview?.users ?? []).map((u: any) => {
+    const subscription = subscriptionsByUser.get(u.id);
+    return {
+      name: u.name,
+      email: u.email,
+      plan: u.role === 'super_admin' ? 'Owner' : (subscription?.planName ?? 'Free'),
+      status: u.role === 'super_admin' ? 'active' : (subscription?.status ?? 'free'),
+      workspace: u.workspace ?? 'CaveBettor',
+      joined: new Date(u.createdAt).toISOString().slice(0, 10),
+      lastSeen: u.lastSeenAt ?? u.createdAt,
+      apiCalls: null as number | null
+    };
+  });
+  const audit = (overview?.audit ?? []).map((entry: any) => ({
+    actor: entry.actor,
+    action: entry.action,
+    detail: entry.detail,
+    time: new Date(entry.createdAt).toISOString()
   }));
+  const subscriptions: { email?: string; planName: string; status: string; priceNgn: number; renewsAt: number }[] = overview?.subscriptions ?? [];
+  const activeSubs = subscriptions.filter((s) => s.status === 'active');
+  // MRR from the ledger, accrued month by month for the last six months so the
+  // chart shows revenue that was actually paid rather than a projection.
+  const now = new Date();
+  const revenue = Array.from({ length: 6 }, (_, index) => {
+    const month = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - (5 - index), 1));
+    const cutoff = new Date(Date.UTC(month.getUTCFullYear(), month.getUTCMonth() + 1, 1)).getTime();
+    const paid = activeSubs.filter((s) => s.renewsAt <= cutoff);
+    return {
+      month: month.toLocaleString('en-NG', { month: 'short', timeZone: 'UTC' }),
+      mrr: paid.reduce((total, s) => total + s.priceNgn, 0) * 100,
+      subscribers: paid.length,
+      churn: null as number | null
+    };
+  });
+  // Churn needs cancel history; the subscriptions table only keeps current
+  // state, so it is reported as unavailable instead of guessed.
+  const previous = revenue.at(-2)?.subscribers ?? 0;
+  const latest = revenue.at(-1)?.subscribers ?? 0;
   const site = privateEnv.PUBLIC_SITE_URL || process.env.PUBLIC_SITE_URL || 'https://cavebettor.ewinproject.org';
   const integrations = [
     { id: 'google', label: 'Google OAuth', detail: 'OpenID · email · profile', status: providerConfigured('google') ? 'Configured' : 'Missing keys', callback: `${site}/auth/google/callback` },
@@ -76,23 +98,11 @@ export const load: PageServerLoad = async ({ locals }) => {
     integrations,
     live: overview,
     metrics,
-    users: liveUsers?.length ? liveUsers : users,
-    revenue: [
-      { month: 'Sep', mrr: 286_000, subscribers: 61, churn: 2.1 },
-      { month: 'Oct', mrr: 334_000, subscribers: 72, churn: 1.8 },
-      { month: 'Nov', mrr: 361_000, subscribers: 78, churn: 2.4 },
-      { month: 'Dec', mrr: 412_000, subscribers: 88, churn: 1.5 },
-      { month: 'Jan', mrr: 478_000, subscribers: 101, churn: 1.9 },
-      { month: 'Feb', mrr: 524_000, subscribers: 112, churn: 1.2 }
-    ],
-    audit: [
-      { actor: 'system', action: 'Promoted CaveBoost v5.1.2 to production', detail: 'Walk-forward ROI +6.2% over 8 windows', time: new Date(Date.now() - 42 * 60e3).toISOString() },
-      { actor: 'omale@cavebettor.ng', action: 'Rotated API token', detail: 'cbt_live_••••2f8a', time: new Date(Date.now() - 3.2 * 3600e3).toISOString() },
-      { actor: 'scheduler', action: 'Nightly retraining completed', detail: '5 models · 128,400 rows', time: new Date(Date.now() - 8.4 * 3600e3).toISOString() },
-      { actor: 'amara@cavebettor.ng', action: 'Updated staking preference', detail: 'Half Kelly → Quarter Kelly', time: new Date(Date.now() - 22 * 3600e3).toISOString() },
-      { actor: 'system', action: 'Rollback guard triggered', detail: 'Sequence model drift 4.4% — held in shadow mode', time: new Date(Date.now() - 2.1 * 864e5).toISOString() },
-      { actor: 'ewin-wallet', action: 'Subscription payment received', detail: '₦3,000 · Lagos Value Desk', time: new Date(Date.now() - 2.6 * 864e5).toISOString() }
-    ],
+    users,
+    netAdds: latest - previous,
+    revenue,
+    churnAvailable: false,
+    audit,
     sources: DATA_SOURCES.map((s) => ({ id: s.id, name: s.name, status: s.status, coverage: s.coverage, reliability: s.reliability })),
     jobs: getScrapeJobs().slice(0, 8),
     runs: getTrainingRuns().slice(0, 5),

@@ -89,10 +89,10 @@
 
   <div class="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
     {#each [
-      { label: 'MRR', value: fmtNgn(mrr, { compact: true }), sub: '+9.6% MoM', colour: '#c9ff4d' },
+      { label: 'MRR', value: fmtNgn(mrr, { compact: true }), sub: 'from renewals due', colour: '#c9ff4d' },
       { label: 'Subscribers', value: String(activeSubs), sub: 'paying seats', colour: '#35e7a1' },
-      { label: 'Churn', value: `${data.revenue[data.revenue.length - 1].churn}%`, sub: 'monthly logo churn', colour: '#6fc9ff' },
-      { label: 'ARPU', value: fmtNgn(mrr / activeSubs), sub: 'per subscriber', colour: '#f6c453' },
+      { label: 'Churn', value: '—', sub: 'needs cancel history', colour: '#6fc9ff' },
+      { label: 'ARPU', value: activeSubs ? fmtNgn(mrr / activeSubs) : '—', sub: 'per subscriber', colour: '#f6c453' },
       { label: 'Users', value: String(data.users.length), sub: `${data.users.filter((u: any) => u.status === 'active').length} active`, colour: '#a99bff' },
       { label: 'Model drift', value: String(data.models.filter((m: any) => m.drift > 0.025).length), sub: 'alerts open', colour: '#ff6478' }
     ] as kpi}
@@ -141,7 +141,7 @@
         <BarChart data={data.revenue.map((r: any) => ({ label: r.month, value: r.subscribers, colour: '#35e7a1' }))} height={150} format={(v) => String(Math.round(v))} />
         <div class="mt-3 flex items-center justify-between border-t border-white/[0.06] pt-2.5 text-[10px]">
           <span class="text-fog">Net adds this month</span>
-          <span class="num font-semibold text-mint">+11 seats</span>
+          <span class={`num font-semibold ${data.netAdds > 0 ? 'text-mint' : data.netAdds < 0 ? 'text-rose' : 'text-fog'}`}>{data.netAdds > 0 ? '+' : ''}{data.netAdds} seats</span>
         </div>
       </div>
     </div>
@@ -192,7 +192,7 @@
                 <td class="text-[10px] text-fog">{user.workspace}</td>
                 <td><span class="chip !px-1.5 !py-0 !text-[8px]">{user.plan}</span></td>
                 <td><span class={`chip !px-1.5 !py-0 !text-[8px] ${user.status === 'active' ? 'chip-mint' : user.status === 'past_due' ? 'chip-rose' : user.status === 'trialing' ? 'chip-sky' : 'chip-amber'}`}>{user.status}</span></td>
-                <td class="num text-right text-[10px] text-fog">{user.apiCalls.toLocaleString()}</td>
+                <td class="num text-right text-[10px] text-fog">{user.apiCalls === null ? '—' : user.apiCalls.toLocaleString()}</td>
                 <td class="text-[9.5px] text-fog-dim">{formatDate(user.joined)}</td>
               </tr>
             {/each}

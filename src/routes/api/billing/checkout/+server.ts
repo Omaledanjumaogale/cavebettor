@@ -13,10 +13,23 @@ export const prerender = false;
  * Without PAYSTACK_SECRET_KEY the endpoint reports card billing as unavailable
  * and points at the E-WIN central wallet, which never needs a card.
  */
-export const POST: RequestHandler = async ({ request }) => {
+export const POST: RequestHandler = async ({ request, locals }) => {
   const body = await request.json().catch(() => ({}));
+  // Paystack needs a real receipt address: the signed-in viewer, then the
+  // form value, and never an invented mailbox.
   const email =
-    typeof body?.email === "string" ? body.email : "owner@cavebettor.ng";
+    locals.user?.email ??
+    (typeof body?.email === "string" && body.email.includes("@") ? body.email : "");
+  if (!email) {
+    return json(
+      {
+        ok: false,
+        mode: "email-required",
+        message: "Sign in, or enter the email address that should receive the receipt.",
+      },
+      { status: 401 },
+    );
+  }
   const interval: PlanInterval = body?.interval === "week" ? "week" : "month";
   const plan = planByInterval(interval);
   const planName =
