@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Settings, User, CreditCard, KeyRound, Database, Bell, ShieldCheck, Check, Save, ArrowUpRight, Sparkles, Lock, AlertTriangle, CircleHelp, Users, Copy, HandCoins, LogOut } from '@lucide/svelte';
+  import { Settings, User, CreditCard, KeyRound, Database, ShieldCheck, Check, ArrowUpRight, Sparkles, Lock, AlertTriangle, CircleHelp, Users, Copy, HandCoins, LogOut } from '@lucide/svelte';
   import SectionHeader from '#lib/components/SectionHeader.svelte';
   import InstallApp from '#lib/components/InstallApp.svelte';
   import { SUBSCRIPTION_PLANS, DATA_SOURCES } from '#lib/data/catalog';
@@ -9,22 +9,14 @@
   import { formatDate } from '#lib/format';
 
   let { data } = $props();
-  let tab = $state<'profile' | 'billing' | 'connections' | 'sources' | 'preferences' | 'security'>('profile');
-  let saved = $state('');
+  let tab = $state<'profile' | 'billing' | 'connections' | 'sources' | 'security'>('profile');
   let deleteOpen = $state(false);
-  // The signed-in viewer is hydrated from the shared session so a second member
-  // never sees a pre-filled profile belonging to someone else.
-  let profile = $state({ name: '', email: '', workspace: '', timezone: 'Africa/Lagos' });
-  let prefs = $state({ currency: 'NGN', oddsFormat: 'decimal', staking: 'quarter', minEdge: 2.5, maxStake: 5, notifyValue: true, notifyResults: true, notifyDrift: true, dailyBrief: true });
-  // Paper-desk guardrails. Stored per account once the account API is wired;
-  // until then they persist in this browser exactly like the other prefs.
-  let limits = $state({ daily: 50000, weekly: 200000 });
   let loading = $state(false);
-  // `data` is server-loaded once per navigation, so binding it here is intentional.
-  // eslint-disable-next-line svelte/state-referenced-locally
-  // `data` is server-loaded once per navigation, so binding it here is intentional.
-  // eslint-disable-next-line svelte/state-referenced-locally
-  let referral = $state(data.referrals as import('#lib/server/referrals').ReferralSummary | null);
+  type ReferralSummary = import('#lib/server/referrals').ReferralSummary;
+  // The payout endpoint returns a fresh balance, so the panel keeps a local
+  // override that falls back to whatever the loader just gave us.
+  let referralOverride = $state<ReferralSummary | null>(null);
+  let referral = $derived(referralOverride ?? (data.referrals as ReferralSummary | null));
   let referralMessage = $state('');
   let billingMessage = $state('');
 
@@ -45,7 +37,7 @@
       const res = await fetch('/api/referrals/payout', { method: 'POST' });
       const body = await res.json();
       referralMessage = body.message ?? body.error ?? 'Payout request failed.';
-      if (res.ok && referral) referral = { ...referral, balanceKobo: 0 };
+      if (res.ok && referral) referralOverride = { ...referral, balanceKobo: 0 };
     } catch {
       referralMessage = 'Could not reach the payout endpoint.';
     } finally {
@@ -137,7 +129,7 @@
       const res = await fetch('/api/billing/checkout', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email: profile.email, interval })
+        body: JSON.stringify({ email: account.email, interval })
       });
       const body = await res.json();
       billingMessage = body.message ?? (res.ok ? 'Checkout ready.' : 'Checkout unavailable.');
@@ -159,50 +151,35 @@
   ]);
 
   onMount(async () => {
-    try {
-      const raw = localStorage.getItem('cavebettor.prefs');
-      if (raw) prefs = { ...prefs, ...JSON.parse(raw) };
-      const storedLimits = localStorage.getItem('cavebettor.limits');
-      if (storedLimits) limits = { ...limits, ...JSON.parse(storedLimits) };
-      const storedProfile = localStorage.getItem('cavebettor.profile');
-      if (storedProfile) profile = { ...profile, ...JSON.parse(storedProfile) };
-    } catch {
-      /* storage can be blocked; the defaults still render */
-    }
-    // The account identity always comes from the server session.
+    // The account identity comes from the server session, never from storage.
     await hydrateSession();
-    const viewer = session.viewer;
-    if (viewer) {
-      profile = {
-        name: viewer.name ?? '',
-        email: viewer.email ?? '',
-        workspace: viewer.workspace || 'CaveBettor',
-        timezone: profile.timezone || 'Africa/Lagos'
-      };
-    }
     refreshWallet();
     refreshEcosystem();
   });
 
-  function flash(label: string) {
-    saved = label;
-    setTimeout(() => (saved = ''), 2200);
-  }
+  /** The one account this desk belongs to, resolved from the live session. */
+  const account = $derived.by(() => {
+    const viewer = session.viewer;
+    const email = viewer?.email ?? '';
+    const name = viewer?.name?.trim() || (email ? email.split('@')[0] : 'Guest');
+    const provider = viewer?.provider;
+    return {
+      signedIn: session.signedIn,
+      name,
+      email: email || 'Not signed in',
+      role: viewer?.isSuperAdmin || viewer?.role === 'super_admin' ? 'Owner' : viewer ? (viewer.planName ?? 'Member') : 'Guest',
+      providerLabel:
+        provider === 'ewin' ? 'E-WIN single sign-on'
+        : provider === 'google' ? 'Google'
+        : provider === 'github' ? 'GitHub'
+        : provider ? 'email and password' : 'no account'
+    };
+  });
+  const initials = $derived(account.name.split(/\s+/).map((part) => part[0] ?? '').join('').slice(0, 2).toUpperCase() || '—');
 
-  function savePrefs() {
-    try {
-      localStorage.setItem('cavebettor.prefs', JSON.stringify(prefs));
-      localStorage.setItem('cavebettor.limits', JSON.stringify(limits));
-      localStorage.setItem('cavebettor.profile', JSON.stringify(profile));
-      flash('Preferences and limits saved');
-    } catch {
-      flash('Could not access local storage');
-    }
-  }
 
 
 
-  const plan = $derived(SUBSCRIPTION_PLANS[1]);
 </script>
 
 <svelte:head><title>Settings — CaveBettor</title></svelte:head>
@@ -214,7 +191,6 @@
       <h1 class="display text-[26px] font-bold tracking-tight text-white">Workspace controls.</h1>
       <p class="mt-1 text-[12.5px] text-fog">Profile, billing, connections, data sources, preferences and security.</p>
     </div>
-    {#if saved}<span class="chip chip-mint"><Check size={10} /> {saved}</span>{/if}
   </div>
 
   <div class="grid gap-4 lg:grid-cols-[220px_1fr]">
@@ -224,7 +200,6 @@
         { id: 'billing', label: 'Subscription', icon: CreditCard },
         { id: 'connections', label: 'Connections & keys', icon: KeyRound },
         { id: 'sources', label: 'Data sources', icon: Database },
-        { id: 'preferences', label: 'Preferences', icon: Bell },
         { id: 'security', label: 'Security', icon: ShieldCheck }
       ] as item}
         <button onclick={() => (tab = item.id as any)} class={`mb-0.5 flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[11.5px] transition ${tab === item.id ? 'bg-lime/[0.09] font-semibold text-lime' : 'text-white/65 hover:bg-white/[0.04] hover:text-white'}`}>
@@ -236,22 +211,30 @@
     <div class="min-w-0 space-y-4">
       {#if tab === 'profile'}
         <div class="panel p-4">
-          <SectionHeader title="Your profile" description="Visible to members of this workspace" eyebrow="Account" />
+          <SectionHeader title="Your profile" description="The E-WIN identity behind this session" eyebrow="Account" />
           <div class="flex items-center gap-4">
-            <span class="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-mint to-sky text-[18px] font-bold text-pitch-950">OD</span>
-            <div>
-              <div class="text-[14px] font-semibold text-white">{profile.name}</div>
-              <div class="text-[11px] text-fog">{profile.email}</div>
-              <div class="mt-1 flex gap-1.5"><span class="chip chip-lime !text-[8.5px]">Owner</span><span class="chip chip-mint !text-[8.5px]">Pro</span></div>
+            <span class="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-mint to-sky text-[18px] font-bold text-pitch-950">{initials}</span>
+            <div class="min-w-0">
+              <div class="truncate text-[14px] font-semibold text-white">{account.name}</div>
+              <div class="truncate text-[11px] text-fog">{account.email}</div>
+              <div class="mt-1 flex gap-1.5"><span class="chip chip-lime !text-[8.5px]">{account.role}</span>{#if session.viewer?.planName}<span class="chip chip-mint !text-[8.5px]">{session.viewer.planName}</span>{/if}</div>
             </div>
           </div>
           <div class="mt-4 grid gap-3 sm:grid-cols-2">
-            <div><label class="label" for="name">Full name</label><input id="name" class="input" bind:value={profile.name} /></div>
-            <div><label class="label" for="email">Email</label><input id="email" class="input" type="email" bind:value={profile.email} /></div>
-            <div><label class="label" for="workspace">Workspace</label><input id="workspace" class="input" bind:value={profile.workspace} /></div>
-            <div><label class="label" for="tz">Timezone</label><select id="tz" class="input" bind:value={profile.timezone}><option>Africa/Lagos</option><option>Europe/London</option><option>America/New_York</option><option>Asia/Dubai</option></select></div>
+            <div><label class="label" for="name">Full name</label><input id="name" class="input" value={account.name} disabled /></div>
+            <div><label class="label" for="email">Email</label><input id="email" class="input" type="email" value={account.email} disabled /></div>
+            <div><label class="label" for="workspace">Workspace</label><input id="workspace" class="input" value={session.viewer?.workspace ?? 'CaveBettor'} disabled /></div>
+            <div><label class="label" for="tz">Timezone</label><input id="tz" class="input" value="Africa/Lagos" disabled /></div>
           </div>
-          <div class="mt-3 flex justify-end"><button onclick={savePrefs} class="btn btn-primary !py-2 text-[11px]"><Save size={12} /> Save profile</button></div>
+          <p class="mt-2 text-[9.5px] text-fog-dim">Name, email and timezone are owned by your E-WIN account, so they are edited once for every ecosystem app. Update them at the hub and they follow you here.</p>
+          <div class="mt-3 flex flex-wrap justify-end gap-2">
+            <a href={`${data.ecosystem?.hubUrl ?? 'https://ewinproject.org'}/account`} target="_blank" rel="noopener" class="btn btn-ghost !py-2 text-[11px]"><ArrowUpRight size={12} /> Manage account</a>
+            {#if session.signedIn}
+              <a href="/auth/logout" class="btn btn-primary !py-2 text-[11px]"><LogOut size={12} /> Sign out</a>
+            {:else}
+              <a href="/auth/login" class="btn btn-primary !py-2 text-[11px]"><User size={12} /> Sign in</a>
+            {/if}
+          </div>
         </div>
 
         <div class="panel p-4">
@@ -274,22 +257,18 @@
         </div>
 
         <div class="panel p-4">
-          <SectionHeader title="Workspace members" description="Role-based access for your desk" eyebrow="Team" />
-          <div class="space-y-1.5">
-            {#each [
-              { name: 'Omale Danjuma', role: 'Owner', email: 'omale@cavebettor.ng', initials: 'OD' },
-              { name: 'Amara Eze', role: 'Analyst', email: 'amara@cavebettor.ng', initials: 'AE' },
-              { name: 'Tunde Balogun', role: 'Viewer', email: 'tunde@cavebettor.ng', initials: 'TB' }
-            ] as member}
-              <div class="flex items-center gap-2.5 rounded-lg border border-white/[0.05] bg-black/15 px-2.5 py-2">
-                <span class="flex h-7 w-7 items-center justify-center rounded-full bg-white/[0.06] text-[9px] font-semibold text-white">{member.initials}</span>
-                <div class="min-w-0 flex-1"><div class="text-[11px] font-medium text-white">{member.name}</div><div class="text-[9px] text-fog-dim">{member.email}</div></div>
-                <span class="chip !px-1.5 !py-0 !text-[8px]">{member.role}</span>
-              </div>
-            {/each}
+          <SectionHeader title="Workspace account" description="Your identity across the ecosystem" eyebrow="Team" />
+          <div class="flex items-center gap-2.5 rounded-lg border border-white/[0.05] bg-black/15 px-2.5 py-2">
+            <span class="flex h-7 w-7 items-center justify-center rounded-full bg-white/[0.06] text-[9px] font-semibold text-white">{initials}</span>
+            <div class="min-w-0 flex-1"><div class="text-[11px] font-medium text-white">{account.name}</div><div class="truncate text-[9px] text-fog-dim">{account.email}</div></div>
+            <span class="chip !px-1.5 !py-0 !text-[8px]">{account.role}</span>
           </div>
-          <p class="mt-2 text-[9.5px] text-fog-dim">Each analyst works from their own E-WIN account — one subscription, two devices each.</p>
+          <p class="mt-2 text-[9.5px] text-fog-dim">{account.signedIn ? `Signed in with ${account.providerLabel}. Each desk member works from their own E-WIN account — one subscription, two devices each.` : 'Sign in to link this browser to your E-WIN account and unlock the full desk.'}</p>
+          {#if !account.signedIn}
+            <a href="/auth/login" class="btn btn-primary mt-2 !py-2 text-[11px]"><User size={12} /> Sign in</a>
+          {/if}
         </div>
+
       {:else if tab === 'billing'}
         <div class="panel relative overflow-hidden p-4">
           <div class="pointer-events-none absolute -right-16 -top-16 h-48 w-48 rounded-full bg-lime/10 blur-2xl"></div>
@@ -534,34 +513,6 @@
           </div>
           <a href="/scrapers" class="mt-3 flex items-center gap-1 text-[10.5px] font-semibold text-lime hover:underline">Open the data pipeline <ArrowUpRight size={10} /></a>
         </div>
-      {:else if tab === 'preferences'}
-        <div class="panel p-4">
-          <SectionHeader title="Display & staking" description="Applies across the workspace" eyebrow="Preferences" />
-          <div class="grid gap-3 sm:grid-cols-2">
-            <div><label class="label" for="currency">Primary currency</label><select id="currency" class="input" bind:value={prefs.currency}><option value="NGN">Nigerian Naira (₦)</option><option value="USD">US Dollar ($)</option><option value="GBP">Pound Sterling (£)</option></select></div>
-            <div><label class="label" for="odds">Odds format</label><select id="odds" class="input" bind:value={prefs.oddsFormat}><option value="decimal">Decimal</option><option value="american">American</option><option value="fractional">Fractional</option></select></div>
-            <div><label class="label" for="staking">Staking method</label><select id="staking" class="input" bind:value={prefs.staking}><option value="quarter">Quarter Kelly (recommended)</option><option value="half">Half Kelly</option><option value="flat">Flat 1%</option></select></div>
-            <div><label class="label" for="edge">Minimum edge — {prefs.minEdge}%</label><input id="edge" type="range" min="0" max="10" step="0.5" bind:value={prefs.minEdge} class="w-full accent-[#c9ff4d]" /></div>
-            <div><label class="label" for="maxstake">Max stake — {prefs.maxStake}% of bankroll</label><input id="maxstake" type="range" min="1" max="10" step="0.5" bind:value={prefs.maxStake} class="w-full accent-[#c9ff4d]" /></div>
-          </div>
-        </div>
-        <div class="panel p-4">
-          <SectionHeader title="Notifications" description="Email and in-app alerts" eyebrow="Alerts" />
-          <div class="space-y-1">
-            {#each [
-              { key: 'notifyValue', label: 'New positive-EV selection', hint: 'Alert when an edge above your threshold appears' },
-              { key: 'notifyResults', label: 'Settled selection results', hint: 'Grading and P/L updates' },
-              { key: 'notifyDrift', label: 'Model drift & rollback', hint: 'When a champion is replaced' },
-              { key: 'dailyBrief', label: 'Daily analyst brief', hint: 'One email at 08:00 WAT' }
-            ] as row}
-              <label class="flex cursor-pointer items-center justify-between gap-3 border-b border-white/[0.05] py-2.5">
-                <div><div class="text-[11px] text-white/85">{row.label}</div><div class="text-[9px] text-fog-dim">{row.hint}</div></div>
-                <input type="checkbox" bind:checked={prefs[row.key as 'notifyValue' | 'notifyResults' | 'notifyDrift' | 'dailyBrief']} class="h-4 w-4 accent-[#c9ff4d]" />
-              </label>
-            {/each}
-          </div>
-          <div class="mt-3 flex justify-end"><button onclick={savePrefs} class="btn btn-primary !py-2 text-[11px]"><Save size={12} /> Save preferences & limits</button></div>
-        </div>
       {:else}
         <div class="panel p-4">
           <SectionHeader title="Security & access" description="The identity and devices behind this session" eyebrow="Security" />
@@ -596,10 +547,7 @@
         </div>
         <div class="panel border-rose/20 p-4">
           <SectionHeader title="Responsible play" description="Hard limits on the paper desk" eyebrow="Guardrails" />
-          <div class="grid gap-3 sm:grid-cols-2">
-            <div><label class="label" for="daily">Daily loss limit (₦)</label><input id="daily" class="input" type="number" bind:value={limits.daily} /></div>
-            <div><label class="label" for="weekly">Weekly loss limit (₦)</label><input id="weekly" class="input" type="number" bind:value={limits.weekly} /></div>
-          </div>
+          <p class="text-[10.5px] leading-relaxed text-fog">The paper desk is a research ledger: it starts from a fixed ₦1,250,000 and never touches real money. Position size, minimum edge and the closing-line policy are set by the engine and published on <a href="/paper" class="font-semibold text-lime hover:underline">the paper desk</a>, so they cannot be widened from a browser.</p>
           <div class="mt-3 flex items-start gap-2 rounded-lg border border-amber/20 bg-amber/[0.06] p-2.5 text-[9.5px] leading-relaxed text-amber">
             <AlertTriangle size={12} class="mt-0.5 shrink-0" />
             <span>If gambling stops being fun, stop. CaveBettor is research software for adults 18+. It does not accept deposits and cannot place bets. Seek local support if you need help.</span>
