@@ -52,24 +52,22 @@ export const load: PageServerLoad = async ({ locals }) => {
     detail: entry.detail,
     time: new Date(entry.createdAt).toISOString()
   }));
-  const subscriptions: { email?: string; planName: string; status: string; priceNgn: number; renewsAt: number }[] = overview?.subscriptions ?? [];
+  const subscriptions: { userId: string; planName: string; status: string; priceNgn: number; startedAt: number; renewsAt: number }[] = overview?.subscriptions ?? [];
   const activeSubs = subscriptions.filter((s) => s.status === 'active');
-  // MRR from the ledger, accrued month by month for the last six months so the
-  // chart shows revenue that was actually paid rather than a projection.
+  // Paying seats per month, rebuilt from the dates the ledger actually keeps:
+  // a subscription counts from the moment it started for as long as it renews.
+  // Churn needs cancel history the table does not retain, so it is not graphed.
   const now = new Date();
   const revenue = Array.from({ length: 6 }, (_, index) => {
-    const month = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - (5 - index), 1));
-    const cutoff = new Date(Date.UTC(month.getUTCFullYear(), month.getUTCMonth() + 1, 1)).getTime();
-    const paid = activeSubs.filter((s) => s.renewsAt <= cutoff);
+    const monthStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - (5 - index), 1);
+    const monthEnd = index === 5 ? Date.now() : Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - (4 - index), 1);
+    const paying = activeSubs.filter((s) => s.startedAt < monthEnd && s.renewsAt > monthStart);
     return {
-      month: month.toLocaleString('en-NG', { month: 'short', timeZone: 'UTC' }),
-      mrr: paid.reduce((total, s) => total + s.priceNgn, 0) * 100,
-      subscribers: paid.length,
-      churn: null as number | null
+      month: new Date(monthStart).toLocaleString('en-NG', { month: 'short', timeZone: 'UTC' }),
+      mrr: paying.reduce((total, s) => total + s.priceNgn, 0) * 100,
+      subscribers: paying.length
     };
   });
-  // Churn needs cancel history; the subscriptions table only keeps current
-  // state, so it is reported as unavailable instead of guessed.
   const previous = revenue.at(-2)?.subscribers ?? 0;
   const latest = revenue.at(-1)?.subscribers ?? 0;
   const site = privateEnv.PUBLIC_SITE_URL || process.env.PUBLIC_SITE_URL || 'https://cavebettor.ewinproject.org';
@@ -101,7 +99,6 @@ export const load: PageServerLoad = async ({ locals }) => {
     users,
     netAdds: latest - previous,
     revenue,
-    churnAvailable: false,
     audit,
     sources: DATA_SOURCES.map((s) => ({ id: s.id, name: s.name, status: s.status, coverage: s.coverage, reliability: s.reliability })),
     jobs: getScrapeJobs().slice(0, 8),

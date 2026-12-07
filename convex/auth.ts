@@ -174,7 +174,9 @@ export const overview = query({
         .sort((a, b) => (b.lastSeenAt ?? b.createdAt) - (a.lastSeenAt ?? a.createdAt))
         .slice(0, 40)
         .map((u) => ({ id: u._id, name: u.name, email: u.email, role: u.role, workspace: u.workspace, createdAt: u.createdAt, lastSeenAt: u.lastSeenAt })),
-      subscriptions: subscriptions.slice(0, 40).map((s) => ({ id: s._id, planName: s.planName, status: s.status, priceNgn: s.priceNgn, renewsAt: s.renewsAt })),
+      subscriptions: subscriptions
+        .slice(0, 40)
+        .map((s) => ({ id: s._id, userId: s.userId, planName: s.planName, status: s.status, priceNgn: s.priceNgn, startedAt: s.startedAt, renewsAt: s.renewsAt })),
       sessions: sessions.slice(0, 30).map((s) => ({ id: s._id, email: s.email, provider: s.provider, role: s.role, createdAt: s.createdAt, lastSeenAt: s.lastSeenAt, expiresAt: s.expiresAt })),
       audit: audit.map((a) => ({ id: a._id, actor: a.actor, action: a.action, detail: a.detail, createdAt: a.createdAt })),
       sync
