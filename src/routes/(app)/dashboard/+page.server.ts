@@ -45,8 +45,11 @@ export const load: PageServerLoad = async () => {
 
   // The wire is the real collected provider snapshot; every number below is
   // derived from it, so the dashboard cannot drift back to mock data.
-  const wireLive = wireSet.fixtures
-    .filter((f) => f.status === 'live' || f.status === 'halftime')
+  // Count the whole live set, then show only the first few. Slicing first and
+  // reporting the slice length made the dashboard claim "8 in play" while the
+  // header chip showed the real 50-odd.
+  const liveAll = wireSet.fixtures.filter((f) => f.status === 'live' || f.status === 'halftime');
+  const wireLive = liveAll
     .slice(0, 8)
     .map((f) => ({
       id: f.id,
@@ -64,7 +67,7 @@ export const load: PageServerLoad = async () => {
     source: wireSet.source,
     providerFixtures: wireSet.providerCount,
     total: wireSet.fixtures.length,
-    liveNow: wireLive.length,
+    liveNow: liveAll.length,
     updatedAt: wireMeta?.generatedAt ?? null,
     ageMs: wireMeta?.ageMs ?? null,
     stale: wireMeta?.stale ?? true,

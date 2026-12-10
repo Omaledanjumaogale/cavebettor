@@ -150,7 +150,7 @@
         </div>
         <h2 class="display mt-3 max-w-2xl text-[20px] font-bold leading-snug text-white sm:text-[23px]">
           The market has {data.valueBets.length} <span class="text-gradient">actionable edges</span> right now. The paper desk is {m.profitNgn >= 0 ? 'up' : 'down'}
-          <span class="num text-lime">{fmtNgn(Math.abs(m.profitNgn), { compact: true })}</span>.
+          <span class={m.profitNgn >= 0 ? "num text-lime" : "num text-rose"}>{fmtNgn(Math.abs(m.profitNgn), { compact: true })}</span>.
         </h2>
         <p class="mt-2 max-w-xl text-[12px] leading-relaxed text-fog">{data.brief.body}</p>
 
