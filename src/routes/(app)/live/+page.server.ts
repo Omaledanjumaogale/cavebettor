@@ -23,6 +23,8 @@ export const load: PageServerLoad = async () => {
   let recentRows: any[];
   let upcomingRows: any[];
   let origin: 'provider' | 'convex' | 'engine';
+  /** Every in-play fixture, including the ones the desk does not render. */
+  let liveTotal = 0;
 
   if (fromFeed) {
     origin = 'provider';
@@ -32,12 +34,14 @@ export const load: PageServerLoad = async () => {
     const buckets = partitionFixtures(fixtures);
     // Live desk stays inside the invocation CPU budget: price at most the
     // 40 nearest kick-offs in play, newest results and next kick-offs.
+    liveTotal = buckets.live.length;
     liveRows = buckets.live.slice(0, 40);
     recentRows = buckets.finished.slice(0, 12);
     upcomingRows = buckets.upcoming.slice(0, 10);
   } else if (liveSnapshot?.live?.length || liveSnapshot?.upcoming?.length) {
     origin = 'convex';
     liveRows = liveSnapshot.live ?? [];
+    liveTotal = liveRows.length;
     recentRows = liveSnapshot.recent ?? [];
     upcomingRows = liveSnapshot.upcoming ?? [];
   } else {
@@ -89,8 +93,17 @@ export const load: PageServerLoad = async () => {
     },
     finishedWindowHours: FINISHED_TTL_MS / 3_600_000,
     counts: {
-      live: packedLive.length,
-      goals: packedLive.reduce((a, m: any) => a + (m.fixture.score?.home ?? 0) + (m.fixture.score?.away ?? 0), 0),
+      // The desk renders at most forty in-play cards to stay inside the CPU
+      // budget, but the count is the whole live set — reporting the slice made
+      // this card disagree with the header.
+      live: liveTotal,
+      // Only football has goals. Summing every score turned basketball points
+      // into a four-figure "goals in play" total.
+      goals: packedLive.reduce(
+        (a, m: any) =>
+          a + (m.fixture.sport === 'football' ? (m.fixture.score?.home ?? 0) + (m.fixture.score?.away ?? 0) : 0),
+        0
+      ),
       value: packedLive.flatMap((m: any) => m.prediction.valueBets).length,
       leagues: new Set(packedLive.map((m: any) => m.fixture.leagueId)).size
     }
