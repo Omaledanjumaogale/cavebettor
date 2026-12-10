@@ -19,7 +19,10 @@
   let sport = $state('all');
   let auto = $state(true);
   let refreshing = $state(false);
-  let lastUpdate = $state(new Date().toISOString());
+  // The clock starts at the feed's own collection time, not at page load: a
+  // card that reads "just now" before anything has synced is a false claim.
+  let refreshedAt = $state<string | null>(null);
+  const lastUpdate = $derived(refreshedAt ?? (data.meta.updatedAt as string | null) ?? null);
 
   // The live centre reads in kick-off order: the match that started first is
   // at the top, and a new kick-off slots in without reshuffling the rest.
@@ -37,7 +40,7 @@
   async function refresh() {
     refreshing = true;
     await invalidateAll();
-    lastUpdate = new Date().toISOString();
+    refreshedAt = new Date().toISOString();
     refreshing = false;
   }
 
@@ -66,7 +69,9 @@
         {#if data.meta.updatedAt}
           <span class="flex items-center gap-1"><Clock size={10} /> synced {relativeTime(data.meta.updatedAt)}</span>
         {/if}
-        <span class="num">{data.meta.providerFixtures} fixtures · {data.meta.leagues} competitions on file</span>
+        {#if data.meta.providerFixtures}
+          <span class="num">{data.meta.providerFixtures} fixtures · {data.meta.leagues} competitions on file</span>
+        {/if}
       </div>
     </div>
     <div class="flex w-full items-center gap-2 sm:w-auto">
@@ -82,7 +87,7 @@
       { label: 'Live matches', value: String(data.counts.live), sub: `${data.counts.leagues} competitions`, colour: '#35e7a1' },
       { label: 'Goals in play', value: String(data.counts.goals), sub: 'across all live games', colour: '#c9ff4d' },
       { label: 'Value calls', value: String(data.counts.value), sub: 'clearing 0.5% threshold', colour: '#f6c453' },
-      { label: 'Last refresh', value: relativeTime(lastUpdate), sub: 'Africa/Lagos', colour: '#6fc9ff' }
+      { label: 'Last refresh', value: lastUpdate ? relativeTime(lastUpdate) : '—', sub: 'Africa/Lagos', colour: '#6fc9ff' }
     ] as kpi}
       <div class="panel p-3.5">
         <div class="stat-label">{kpi.label}</div>
