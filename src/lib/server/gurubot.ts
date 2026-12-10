@@ -79,11 +79,20 @@ export async function gurubotHealth(timeoutMs = 3_500): Promise<GuruBotHealth> {
   const started = Date.now();
   try {
     const res = await request('/api/health', { method: 'GET' }, timeoutMs);
-    const body = (await res.json().catch(() => ({}))) as { status?: string; version?: string; service?: string };
+    const body = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      status?: string;
+      version?: string;
+      service?: string;
+      data?: { status?: string; version?: string; service?: string };
+    };
+    // Gurubot answers with its state nested under `data`; older builds replied
+    // flat. Read both, or a healthy service reports as "unknown".
+    const state = body.data ?? body;
     return {
-      ok: res.ok && body.status === 'operational',
-      status: body.status || (res.ok ? 'unknown' : `http-${res.status}`),
-      version: body.version || '',
+      ok: res.ok && state.status === 'operational',
+      status: state.status || (res.ok ? 'unknown' : `http-${res.status}`),
+      version: state.version || '',
       url: gurubotUrl(),
       latencyMs: Date.now() - started
     };
