@@ -2,8 +2,8 @@ import { error, json } from '@sveltejs/kit';
 import { awayTeam, fixtureLeague, homeTeam } from '#lib/data/registry';
 import { getFixture } from '#lib/engine/fixtures';
 import { getPrediction } from '#lib/engine/predictions';
-import { LEAGUE_MAP, TEAM_MAP } from '#lib/data/catalog';
 import { readBoardFixture } from '#lib/server/board';
+import { pageFixtureUniverse } from '#lib/server/feed';
 import type { RequestHandler } from './$types';
 
 export const prerender = false;
@@ -31,14 +31,14 @@ export const GET: RequestHandler = async ({ params }) => {
         { headers }
       );
     }
-    const fixture = getFixture(params.id);
+    const fixture = getFixture(params.id) ?? (await pageFixtureUniverse().catch(() => null))?.fixtures.find((f) => f.id === params.id) ?? null;
     if (!fixture) throw error(404, `Fixture ${params.id} not found`);
     return json(
       {
         fixture,
-        league: LEAGUE_MAP[fixture.leagueId],
-        home: TEAM_MAP[fixture.homeId],
-        away: TEAM_MAP[fixture.awayId],
+        league: fixtureLeague(fixture),
+        home: homeTeam(fixture),
+        away: awayTeam(fixture),
         prediction: getPrediction(fixture)
       },
       { headers }
