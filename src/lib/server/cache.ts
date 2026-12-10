@@ -215,6 +215,39 @@ export async function writeCache(key: string, value: unknown, ttlMs: number, pro
   return meta;
 }
 
+/**
+ * Enumerate the keys held under a prefix.
+ *
+ * R2 lists natively and paginates; the in-process map answers for local dev.
+ * This is for small, bounded namespaces (the account directory) — never for
+ * the bulk fixture feed, where a listing would cost more than a direct read.
+ */
+export async function listCache(prefix: string): Promise<string[]> {
+  const r2 = bucket() as
+    | (R2BucketLike & {
+        list?: (options: { prefix: string; limit?: number; cursor?: string }) => Promise<{
+          objects: { key: string }[];
+          truncated?: boolean;
+          cursor?: string;
+        }>;
+      })
+    | undefined;
+  if (r2?.list) {
+    const keys: string[] = [];
+    let cursor: string | undefined;
+    for (let page = 0; page < 20; page++) {
+      const result = await r2.list({ prefix: `cavebettor/${prefix}`, limit: 500, ...(cursor ? { cursor } : {}) });
+      for (const object of result.objects ?? []) {
+        keys.push(object.key.replace(/^cavebettor\//, '').replace(/\.json$/, ''));
+      }
+      cursor = result.truncated ? result.cursor : undefined;
+      if (!cursor) break;
+    }
+    return keys;
+  }
+  return [...memory.keys()].filter((key) => key.startsWith(prefix));
+}
+
 /** Remove a cached payload. */
 export async function deleteCache(key: string): Promise<void> {
   memory.delete(key);

@@ -80,6 +80,22 @@ export const handle: Handle = async ({ event, resolve }) => {
   event.locals.user = sessionFromCookies(event.cookies);
   event.locals.subscription = null;
 
+  // Feed freshness. The provider window is refreshed after the response, on
+  // `waitUntil`, at most once per floor and only while the daily budget ledger
+  // still allows the call. Collection never runs inline, so navigation latency
+  // and the isolate's request CPU stay untouched.
+  if (!building && event.request.method === "GET") {
+    const schedule = (
+      event as unknown as {
+        platform?: { context?: { waitUntil?: (promise: Promise<unknown>) => void } };
+      }
+    ).platform?.context?.waitUntil;
+    if (schedule) {
+      const { revalidateFeed } = await import("#lib/server/feed");
+      schedule(revalidateFeed(schedule).catch(() => false));
+    }
+  }
+
   // A stable per-browser device id lets the account registry tell "the
   // subscriber's second device" from "a friend they shared the password with".
   let deviceId = event.cookies.get(DEVICE_COOKIE);

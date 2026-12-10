@@ -6,12 +6,16 @@ import { readLearning, refreshLearning } from '#lib/server/learning';
 import { readSettlements } from '#lib/server/feed';
 import { FINISHED_TTL_MS, SETTLEMENT_TTL_MS } from '#lib/server/lifecycle';
 import { providerConfigured } from '#lib/server/auth';
+import { listAccounts } from '#lib/server/accounts';
 import { env as privateEnv } from '$env/dynamic/private';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals }) => {
   if (!locals.user || locals.user.role !== 'super_admin') redirect(303, '/auth/admin?next=/admin');
   const overview: any = await convexAdminOverview();
+  // The control plane can be paused or over quota. Accounts live in R2, so the
+  // console still shows the real directory instead of an empty table.
+  const directory = overview ? [] : await listAccounts().catch(() => []);
   const metrics = getMetrics();
   // The learning loop is part of the console: settled results, the calibration
   // table and how much the model has corrected itself.
@@ -33,7 +37,7 @@ export const load: PageServerLoad = async ({ locals }) => {
   // Account truth comes from Convex only. When the sync secret or the
   // deployment is unavailable the console says so rather than inventing rows.
   const subscriptionsByUser = new Map<string, any>((overview?.subscriptions ?? []).map((s: any) => [s.userId, s]));
-  const users = (overview?.users ?? []).map((u: any) => {
+  const cloudUsers = (overview?.users ?? []).map((u: any) => {
     const subscription = subscriptionsByUser.get(u.id);
     return {
       name: u.name,
@@ -46,6 +50,18 @@ export const load: PageServerLoad = async ({ locals }) => {
       apiCalls: null as number | null
     };
   });
+  const users = cloudUsers.length
+    ? cloudUsers
+    : directory.map((account) => ({
+        name: account.name,
+        email: account.email,
+        plan: account.plan === 'pro' ? 'Pro' : 'Free',
+        status: 'active',
+        workspace: 'CaveBettor',
+        joined: (account.createdAt ?? '').slice(0, 10),
+        lastSeen: account.lastLoginAt ?? account.createdAt,
+        apiCalls: null as number | null
+      }));
   const audit = (overview?.audit ?? []).map((entry: any) => ({
     actor: entry.actor,
     action: entry.action,
@@ -68,8 +84,14 @@ export const load: PageServerLoad = async ({ locals }) => {
       subscribers: paying.length
     };
   });
-  const previous = revenue.at(-2)?.subscribers ?? 0;
-  const latest = revenue.at(-1)?.subscribers ?? 0;
+  // With a ledger, net adds is the change in paying seats. Without one, it is
+  // the change in the account directory itself — real either way.
+  const thisMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString().slice(0, 7);
+  const lastMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1)).toISOString().slice(0, 7);
+  const netAdds = overview
+    ? (revenue.at(-1)?.subscribers ?? 0) - (revenue.at(-2)?.subscribers ?? 0)
+    : directory.filter((account) => (account.createdAt ?? '').slice(0, 7) === thisMonth).length -
+      directory.filter((account) => (account.createdAt ?? '').slice(0, 7) === lastMonth).length;
   const site = privateEnv.PUBLIC_SITE_URL || process.env.PUBLIC_SITE_URL || 'https://cavebettor.ewinproject.org';
   const integrations = [
     { id: 'google', label: 'Google OAuth', detail: 'OpenID · email · profile', status: providerConfigured('google') ? 'Configured' : 'Missing keys', callback: `${site}/auth/google/callback` },
@@ -97,7 +119,7 @@ export const load: PageServerLoad = async ({ locals }) => {
     live: overview,
     metrics,
     users,
-    netAdds: latest - previous,
+    netAdds,
     revenue,
     audit,
     sources: DATA_SOURCES.map((s) => ({ id: s.id, name: s.name, status: s.status, coverage: s.coverage, reliability: s.reliability })),

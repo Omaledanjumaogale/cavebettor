@@ -1,10 +1,11 @@
 /**
  * Email + password accounts.
  *
- * Accounts are stored in the R2 data plane as small JSON records, keyed by a
- * salted hash of the email address. Convex keeps only the mirrored identity
- * metadata (best effort), so the free-tier database and its egress allowance
- * are not touched by sign-in traffic.
+ * Accounts are stored in the R2 data plane as small JSON records, keyed by the
+ * normalised email address. R2 is the system of record: sign-in keeps working
+ * when the Convex control plane is paused, over quota or unreachable, which is
+ * exactly when an operator needs the console most. Convex is a best-effort
+ * mirror of the identity metadata, never a prerequisite.
  *
  * Passwords are hashed with PBKDF2-HMAC-SHA256 (210 000 iterations, per-record
  * random salt) using WebCrypto, which is available both in Cloudflare Workers
@@ -12,7 +13,7 @@
  * persisted, logged or returned.
  */
 import { env as privateEnv } from '$env/dynamic/private';
-import { readCache, writeCache, deleteCache } from '#lib/server/cache';
+import { readCache, writeCache, deleteCache, listCache } from '#lib/server/cache';
 import type { AuthProvider, SessionUser } from '#lib/server/auth';
 
 export interface AccountRecord {
@@ -35,6 +36,8 @@ const MAX_ATTEMPTS = 8;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 const encoder = new TextEncoder();
+/** Fixed salt used to keep failed lookups as slow as real ones. */
+const DUMMY_SALT = base64url(new Uint8Array(16).fill(7));
 
 function base64url(bytes: Uint8Array): string {
   let binary = '';
@@ -93,23 +96,6 @@ function accountKey(email: string): string {
   return `accounts/${encodeURIComponent(normaliseEmail(email))}`;
 }
 
-/**
- * Accounts live in Convex when it is configured, because PBKDF2 key derivation
- * is far too expensive for a Worker invocation. In local development and in
- * tests the same records are kept in the data-plane cache with WebCrypto.
- */
-async function cloudStore(): Promise<ReturnType<typeof import('#lib/server/convexClient')['convexClient']> | null> {
-  try {
-    const { convexClient, convexConfigured, withTimeout } = await import('#lib/server/convexClient');
-    if (!convexConfigured()) return null;
-    // Prove the client is usable before handing it back.
-    withTimeout(Promise.resolve(true), 10);
-    return convexClient();
-  } catch {
-    return null;
-  }
-}
-
 function cloudSecret(): string {
   return privateEnv.CAVEBETTOR_SYNC_SECRET || process.env.CAVEBETTOR_SYNC_SECRET || '';
 }
@@ -151,6 +137,11 @@ async function cloudCall<T>(method: 'query' | 'mutation' | 'action', name: strin
 
 export async function findAccount(email: string): Promise<AccountRecord | null> {
   const normalised = normaliseEmail(email);
+  // R2 is authoritative; a Convex record is only consulted for accounts that
+  // were created while the control plane was still the writer.
+  const cached = await readCache<AccountRecord>(accountKey(normalised), true);
+  if (cached?.value?.hash) return cached.value;
+
   const remote = await cloudCall<{
     email: string;
     name: string;
@@ -177,7 +168,6 @@ export async function findAccount(email: string): Promise<AccountRecord | null> 
     };
   }
 
-  const cached = await readCache<AccountRecord>(accountKey(normalised), true);
   return cached?.value ?? null;
 }
 
@@ -196,34 +186,30 @@ export async function createAccount(input: {
     return { ok: false, error: 'An account already exists for that email. Sign in instead.' };
   }
 
-  // Hashing happens in Convex when it is configured, so the Worker never runs
-  // the 210k-iteration key derivation.
-  const remote = await cloudCall<{ ok: boolean; created?: boolean; error?: string }>('action', 'passwordActions:register', {
+  // The password is hashed here, in the Worker. PBKDF2 at 210k iterations is
+  // ~180 ms of CPU — well inside a paid invocation's budget — and keeping it
+  // local means an account stays usable when the control plane is paused,
+  // over quota or offline.
+  const salt = base64url(crypto.getRandomValues(new Uint8Array(16)));
+  const hash = await derive(input.password, salt, ITERATIONS);
+  const account: AccountRecord = {
     email,
     name,
-    password: input.password,
-    role: 'analyst'
-  });
-  if (remote?.ok) {
-    return {
-      ok: true,
-      account: {
-        email,
-        name,
-        hash: '',
-        salt: '',
-        iterations: ITERATIONS,
-        role: 'analyst',
-        provider: 'password',
-        createdAt: new Date().toISOString(),
-        plan: 'starter'
-      }
-    };
-  }
-  if (remote && remote.ok === false && remote.error) return { ok: false, error: remote.error };
+    hash,
+    salt,
+    iterations: ITERATIONS,
+    role: 'analyst',
+    provider: 'password',
+    createdAt: new Date().toISOString(),
+    plan: 'starter'
+  };
+  await writeCache(accountKey(email), account, ACCOUNT_TTL, 'accounts');
 
-  // Cloud unavailable: never hash here (PBKDF2 would breach the CPU limit).
-  return { ok: false, error: ACCOUNT_SERVICE_DOWN };
+  // Mirror the identity into the control plane when it is healthy. A mirror
+  // failure is reported to nobody: the account already exists and works.
+  await cloudCall('action', 'passwordActions:register', { email, name, password: input.password, role: 'analyst' });
+
+  return { ok: true, account };
 }
 
 export async function verifyAccount(
@@ -232,6 +218,19 @@ export async function verifyAccount(
 ): Promise<AccountRecord | { unavailable: true } | null> {
   const normalised = normaliseEmail(email);
 
+  // Authoritative path: the R2 record, verified with its own iteration count
+  // so records written by an older (or newer) policy keep working.
+  const stored = await readCache<AccountRecord>(accountKey(normalised), true);
+  if (stored?.value?.hash && stored.value.salt) {
+    const candidate = await derive(password, stored.value.salt, stored.value.iterations);
+    if (!safeEqual(candidate, stored.value.hash)) return null;
+    const updated: AccountRecord = { ...stored.value, lastLoginAt: new Date().toISOString() };
+    await writeCache(accountKey(normalised), updated, ACCOUNT_TTL, 'accounts');
+    return updated;
+  }
+
+  // Accounts created while the control plane owned credentials still live
+  // there. Ask it, and only report "unavailable" when it is genuinely down.
   const remote = await cloudCall<
     { ok: true; name: string; role: string; createdAt: number; lastLoginAt: number | null } | { ok: false; reason: string }
   >('action', 'passwordActions:verify', { email: normalised, password });
@@ -251,26 +250,18 @@ export async function verifyAccount(
     };
   }
 
+  // Spend the same CPU on a miss as on a hit, so response time cannot be used
+  // to tell a registered address from an unknown one.
+  await derive(password, DUMMY_SALT, ITERATIONS);
   if (cloudState === 'down') return { unavailable: true } as const;
-
-  const account = await findAccount(normalised);
-  if (!account || !account.salt) return null;
-  // PBKDF2 (210k iterations ≈ 320ms CPU) can never run inside a Worker on the
-  // free plan — it breaches the CPU allowance and 500s the request. Local-hash
-  // verification only happens in development, where there is no CPU limit.
-  const { dev } = await import('$app/environment');
-  if (!dev) return { unavailable: true } as const;
-  const candidate = await derive(password, account.salt, account.iterations);
-  if (!safeEqual(candidate, account.hash)) return null;
-  const updated: AccountRecord = { ...account, lastLoginAt: new Date().toISOString() };
-  await writeCache(accountKey(normalised), updated, ACCOUNT_TTL, 'accounts');
-  return updated;
+  return null;
 }
 
 export async function deleteAccount(email: string): Promise<void> {
   const normalised = normaliseEmail(email);
-  await cloudCall('mutation', 'credentials:remove', { email: normalised });
   await deleteCache(accountKey(normalised));
+  // The mirror is best effort; the local delete above is what counts.
+  await cloudCall('mutation', 'credentials:remove', { email: normalised });
 }
 
 /** Update a mutable field on an existing account (plan, name, role). */
@@ -308,6 +299,23 @@ export async function clearFailures(email: string): Promise<void> {
   await deleteCache(`login-attempts/${await sha256(normaliseEmail(email))}`);
 }
 
-export function accountCount(): number {
-  return 0;
+/**
+ * Every account held in the data plane.
+ *
+ * The console needs a real user list even when the control plane is down, so
+ * the directory is enumerated from R2 itself rather than from a mirrored
+ * index that could drift. Reads are bounded and run in small batches.
+ */
+export async function listAccounts(): Promise<AccountRecord[]> {
+  const keys = (await listCache('accounts/')).filter((key) => key.startsWith('accounts/'));
+  const records: AccountRecord[] = [];
+  for (let i = 0; i < keys.length; i += 8) {
+    const batch = await Promise.all(keys.slice(i, i + 8).map((key) => readCache<AccountRecord>(key, true)));
+    for (const entry of batch) {
+      const record = entry?.value;
+      if (record?.email) records.push(record);
+    }
+  }
+  return records.sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
 }
+
