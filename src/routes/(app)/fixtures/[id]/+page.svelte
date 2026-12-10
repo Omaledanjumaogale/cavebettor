@@ -502,6 +502,7 @@
 
         <div class="panel p-4">
           <h3 class="text-[13px] font-semibold text-white">Head to head</h3>
+          {#if fixture.h2h}
           <div class="mt-2 grid grid-cols-3 gap-1.5 text-center sm:gap-2">
             <div class="rounded-lg bg-white/[0.03] p-2"><div class="num text-[16px] font-bold text-lime">{fixture.h2h.homeWins}</div><div class="text-[9px] text-fog-dim">{home.name} wins</div></div>
             <div class="rounded-lg bg-white/[0.03] p-2"><div class="num text-[16px] font-bold text-white/70">{fixture.h2h.draws}</div><div class="text-[9px] text-fog-dim">Draws</div></div>
@@ -512,6 +513,9 @@
               <div class="text-[10px] text-fog">{match}</div>
             {/each}
           </div>
+          {:else}
+          <p class="mt-2 text-[11.5px] leading-relaxed text-fog">No head-to-head history is recorded for this fixture yet — the model prices it from each team's current-season profile instead.</p>
+          {/if}
         </div>
       </div>
     </div>
