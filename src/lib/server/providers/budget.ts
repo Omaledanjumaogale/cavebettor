@@ -16,6 +16,7 @@
  */
 
 import { env as privateEnv } from '$env/dynamic/private';
+import { readCache, writeCache } from '#lib/server/cache';
 
 export type BudgetPeriod = 'day' | 'month';
 export type ProviderId = 'api-football' | 'the-odds-api' | 'odd-api';
@@ -98,6 +99,43 @@ function ledgerSecret(): string {
 
 const memory = new Map<string, LedgerRow>();
 
+/** Ledger rows live far longer than any single budget period. */
+const LEDGER_TTL = 40 * 86_400_000;
+
+/**
+ * Durable ledger row in the R2 data plane.
+ *
+ * Convex is the atomic counter when it is reachable. When it is not — paused,
+ * over quota, or the plan ran out — the accounting must not collapse to a
+ * per-isolate map, because every isolate would then grant the full daily
+ * allowance and the provider quota would be spent several times over. R2 is
+ * the fallback: a read-modify-write is not atomic across isolates, so two
+ * simultaneous reservations can race by one unit, but the ceiling stays real
+ * instead of dissolving.
+ */
+/** How long a row read from the data plane is reused before re-reading it. */
+const LEDGER_READ_TTL = 30_000;
+const ledgerStamps = new Map<string, number>();
+
+async function ledgerRead(key: string): Promise<LedgerRow> {
+  const stamped = ledgerStamps.get(key) ?? 0;
+  if (Date.now() - stamped < LEDGER_READ_TTL) return localRead(key);
+  const hit = await readCache<LedgerRow>(`budgets/${key}`, true);
+  ledgerStamps.set(key, Date.now());
+  if (hit?.value) {
+    const row = { used: Number(hit.value.used ?? 0), reserved: Number(hit.value.reserved ?? 0) };
+    localWrite(key, row);
+    return row;
+  }
+  return localRead(key);
+}
+
+async function ledgerWrite(key: string, row: LedgerRow): Promise<void> {
+  localWrite(key, row);
+  ledgerStamps.set(key, Date.now());
+  await writeCache(`budgets/${key}`, row, LEDGER_TTL, 'budget');
+}
+
 function localRead(key: string): LedgerRow {
   return memory.get(key) ?? { used: 0, reserved: 0 };
 }
@@ -164,7 +202,7 @@ export async function reserve(provider: ProviderId, units = 1): Promise<BudgetSt
   if (outcome.status === 'granted') {
     // The Convex ledger is authoritative when it is configured.
     row = outcome.row;
-    localWrite(key, row);
+    await ledgerWrite(key, row);
   } else if (outcome.status === 'exhausted') {
     // The shared ledger says the ceiling is reached — never fall back.
     row = { used: rule.limit, reserved: 0 };
@@ -180,7 +218,7 @@ export async function reserve(provider: ProviderId, units = 1): Promise<BudgetSt
       updatedAt: Date.now()
     };
   } else {
-    const current = localRead(key);
+    const current = await ledgerRead(key);
     if (current.used + current.reserved + units > rule.limit) {
       return {
         provider,
@@ -195,7 +233,7 @@ export async function reserve(provider: ProviderId, units = 1): Promise<BudgetSt
       };
     }
     row = { used: current.used, reserved: current.reserved + units };
-    localWrite(key, row);
+    await ledgerWrite(key, row);
   }
 
   return {
@@ -214,16 +252,16 @@ export async function reserve(provider: ProviderId, units = 1): Promise<BudgetSt
 /** Release a reservation when the provider call failed and was not counted. */
 export async function release(provider: ProviderId, units = 1): Promise<void> {
   const key = budgetKey(provider);
-  const current = localRead(key);
-  localWrite(key, { used: current.used, reserved: Math.max(0, current.reserved - units) });
+  const current = await ledgerRead(key);
+  await ledgerWrite(key, { used: current.used, reserved: Math.max(0, current.reserved - units) });
   await convexRelease(key, units);
 }
 
 /** Record a completed, billable call. */
 export async function commit(provider: ProviderId, units = 1): Promise<void> {
   const key = budgetKey(provider);
-  const current = localRead(key);
-  localWrite(key, { used: current.used + units, reserved: Math.max(0, current.reserved - units) });
+  const current = await ledgerRead(key);
+  await ledgerWrite(key, { used: current.used + units, reserved: Math.max(0, current.reserved - units) });
   try {
     const { convexClient, withTimeout } = await import('#lib/server/convexClient');
     await withTimeout(convexClient().mutation('budget:commit' as never, { key, units, secret: ledgerSecret() } as never), 1500);
@@ -235,8 +273,8 @@ export async function commit(provider: ProviderId, units = 1): Promise<void> {
 /** Commit a sport-scoped API-Football reservation (successful call). */
 export async function commitApiFootball(sport: string, units = 1): Promise<void> {
   const sportKey = `${budgetKey('api-football')}:${sport}`;
-  const current = localRead(sportKey);
-  localWrite(sportKey, { used: current.used + units, reserved: Math.max(0, current.reserved - units) });
+  const current = await ledgerRead(sportKey);
+  await ledgerWrite(sportKey, { used: current.used + units, reserved: Math.max(0, current.reserved - units) });
   try {
     const { convexClient, withTimeout } = await import('#lib/server/convexClient');
     await withTimeout(
@@ -259,7 +297,7 @@ export async function budgetSnapshot(now = new Date()): Promise<BudgetState[]> {
   for (const rule of BUDGET_RULES) {
     const key = budgetKey(rule.provider, now);
     const persisted = await convexRead(key);
-    const row = persisted ?? localRead(key);
+    const row = persisted ?? (await ledgerRead(key));
     out.push({
       provider: rule.provider,
       key,
@@ -301,10 +339,10 @@ export async function reserveApiFootball(sport: string, units = 1): Promise<Budg
   if (outcome.status === 'granted') {
     sportRow = outcome.row;
   } else {
-    const current = localRead(sportKey);
+    const current = await ledgerRead(sportKey);
     if (current.used + current.reserved + units > allowance) return null;
     sportRow = { used: current.used, reserved: current.reserved + units };
-    localWrite(sportKey, sportRow);
+    await ledgerWrite(sportKey, sportRow);
   }
 
   // The sport share is available — now ask for the account-wide reservation.
@@ -319,8 +357,8 @@ export async function reserveApiFootball(sport: string, units = 1): Promise<Budg
 /** Release a sport-scoped API-Football reservation (failed call). */
 export async function releaseApiFootball(sport: string, units = 1): Promise<void> {
   const sportKey = `${budgetKey('api-football')}:${sport}`;
-  const current = localRead(sportKey);
-  localWrite(sportKey, { used: current.used, reserved: Math.max(0, current.reserved - units) });
+  const current = await ledgerRead(sportKey);
+  await ledgerWrite(sportKey, { used: current.used, reserved: Math.max(0, current.reserved - units) });
   try {
     const { convexClient, withTimeout } = await import('#lib/server/convexClient');
     await withTimeout(
@@ -343,7 +381,7 @@ export async function apiFootballSportUsage(now = new Date()) {
   for (const [sport, allowance] of Object.entries(API_FOOTBALL_SPORT_ALLOCATION)) {
     const key = `${budgetKey('api-football', now)}:${sport}`;
     const persisted = await convexRead(key);
-    const row = persisted ?? localRead(key);
+    const row = persisted ?? (await ledgerRead(key));
     out.push({ sport, allowance, used: row.used, remaining: Math.max(0, allowance - row.used - row.reserved) });
   }
   return out;
