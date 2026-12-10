@@ -22,6 +22,8 @@ export interface AccountRecord {
   hash: string;
   salt: string;
   iterations: number;
+  /** PBKDF2 rounds chained on top of the iteration count. */
+  rounds?: number;
   role: SessionUser['role'];
   provider: Exclude<AuthProvider, 'ewin'>;
   createdAt: string;
@@ -29,7 +31,18 @@ export interface AccountRecord {
   plan: 'starter' | 'pro';
 }
 
-const ITERATIONS = 210_000;
+/**
+ * PBKDF2 work per password.
+ *
+ * Cloudflare's WebCrypto rejects anything above 100 000 iterations
+ * ("iteration counts above 100000 are not supported"), so the platform sets
+ * the ceiling. The shortfall is made up by chaining rounds: each round is a
+ * fresh 100 000-iteration derivation seeded with the previous digest, which
+ * costs an attacker the same sequential work as 300 000 plain iterations but
+ * keeps every individual call inside the runtime's limit.
+ */
+const ITERATIONS = 100_000;
+const ROUNDS = 3;
 const ACCOUNT_TTL = 10 * 365 * 86_400_000;
 const ATTEMPT_TTL = 15 * 60_000;
 const MAX_ATTEMPTS = 8;
@@ -58,14 +71,26 @@ async function sha256(value: string): Promise<string> {
   return base64url(new Uint8Array(digest));
 }
 
-async function derive(password: string, salt: string, iterations = ITERATIONS): Promise<string> {
-  const key = await crypto.subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, ['deriveBits']);
-  const bits = await crypto.subtle.deriveBits(
-    { name: 'PBKDF2', salt: fromBase64url(salt) as unknown as BufferSource, iterations, hash: 'SHA-256' },
-    key,
-    256
-  );
-  return base64url(new Uint8Array(bits));
+async function derive(
+  password: string,
+  salt: string,
+  iterations = ITERATIONS,
+  rounds = ROUNDS
+): Promise<string> {
+  const saltBytes = fromBase64url(salt) as unknown as BufferSource;
+  let material = password;
+  let digest = '';
+  for (let round = 0; round < Math.max(1, rounds); round++) {
+    const key = await crypto.subtle.importKey('raw', encoder.encode(material), 'PBKDF2', false, ['deriveBits']);
+    const bits = await crypto.subtle.deriveBits(
+      { name: 'PBKDF2', salt: saltBytes, iterations, hash: 'SHA-256' },
+      key,
+      256
+    );
+    digest = base64url(new Uint8Array(bits));
+    material = digest;
+  }
+  return digest;
 }
 
 /** Constant-time comparison of two equal-length ASCII strings. */
@@ -198,6 +223,7 @@ export async function createAccount(input: {
     hash,
     salt,
     iterations: ITERATIONS,
+    rounds: ROUNDS,
     role: 'analyst',
     provider: 'password',
     createdAt: new Date().toISOString(),
@@ -222,7 +248,12 @@ export async function verifyAccount(
   // so records written by an older (or newer) policy keep working.
   const stored = await readCache<AccountRecord>(accountKey(normalised), true);
   if (stored?.value?.hash && stored.value.salt) {
-    const candidate = await derive(password, stored.value.salt, stored.value.iterations);
+    const candidate = await derive(
+      password,
+      stored.value.salt,
+      stored.value.iterations,
+      stored.value.rounds ?? ROUNDS
+    );
     if (!safeEqual(candidate, stored.value.hash)) return null;
     const updated: AccountRecord = { ...stored.value, lastLoginAt: new Date().toISOString() };
     await writeCache(accountKey(normalised), updated, ACCOUNT_TTL, 'accounts');

@@ -1,4 +1,5 @@
 import { readCache, writeCache } from '#lib/server/cache';
+import { budgetSnapshot } from '#lib/server/providers/budget';
 import { fetchSportDay, fetchSportLive, isoDate, planFloor, type ApiFootballSport } from '#lib/server/providers/apiFootball';
 import { normaliseProviderFixtures } from '#lib/server/providers/normalise';
 import { LEAGUE_MAP, TEAM_MAP } from '#lib/data/catalog';
@@ -56,8 +57,30 @@ const SETTLEMENTS_KEY = 'feed/settlements';
 const SETTLEMENT_TTL_SAFE = 45 * 86_400_000;
 const LOCK_KEY = 'feed/lock';
 
-/** How long a collected feed is considered fresh for page rendering. */
-export const FEED_TTL = 20 * 60_000;
+/**
+ * Age at which the whole fixture window is re-collected.
+ *
+ * A wide refresh costs 25 requests (five sports over a five-day window) and
+ * the API-Sports plan allows 100 a day, so four refreshes — one every six
+ * hours — is the arithmetic ceiling. Live rows are refreshed separately by
+ * the paced live sweep, which is why the window is allowed to be this old
+ * without the data underneath it going cold.
+ */
+export const FULL_REFRESH_AFTER = 6 * 3600_000;
+
+/**
+ * Age at which the cached window stops being trustworthy.
+ *
+ * This is the refresh interval plus a grace period, not a round twenty
+ * minutes: a feed is only "stale" when a scheduled refresh was due and did
+ * not land. Flagging a window that the collector is contractually allowed to
+ * hold for six hours produced a permanent warning that taught readers to
+ * ignore it.
+ */
+export const FEED_TTL = FULL_REFRESH_AFTER + 30 * 60_000;
+
+/** Minimum age worth spending a per-sport live request on. */
+export const LIVE_SWEEP_AFTER = 12 * 60_000;
 /** Minimum gap between two background collections, per isolate and globally. */
 const REVALIDATE_FLOOR = 10 * 60_000;
 
@@ -536,6 +559,45 @@ export async function pageFixtureUniverse(): Promise<{
 
 /* ── background revalidation ─────────────────────────────────────────────── */
 
+export type CollectionMode = 'full' | 'live' | 'idle';
+
+/**
+ * Decide what a collection tick should spend.
+ *
+ * API-Sports allows 100 requests a day for the whole account, shared by every
+ * sport, so the choice is a budget question rather than a freshness one: the
+ * live sweep only runs while the remaining allowance is ahead of an even burn
+ * across the day. A full window refresh costs one request per sport; a live
+ * sweep costs the same, so neither may run unchecked.
+ *
+ * Both the scheduled collector and the background revalidation call this, so
+ * there is one policy rather than two that can drift apart.
+ */
+export async function collectionPlan(
+  sport?: ApiFootballSport | null
+): Promise<{ mode: CollectionMode; reason: string }> {
+  const meta = await feedMeta();
+  if (!meta || !meta.fixtureCount) return { mode: 'full', reason: 'no cached feed yet' };
+  if (sport && !meta.sports?.[sport]) return { mode: 'full', reason: `${sport} has no collected fixtures yet` };
+  if (meta.ageMs > FULL_REFRESH_AFTER) return { mode: 'full', reason: 'fixture window is due a refresh' };
+  if (meta.ageMs < LIVE_SWEEP_AFTER) return { mode: 'idle', reason: 'feed is fresh' };
+
+  const ledger = (await budgetSnapshot()).find((entry) => entry.provider === 'api-football');
+  if (!ledger) return { mode: 'live', reason: 'no budget ledger recorded' };
+
+  const now = Date.now();
+  const midnight = new Date(now);
+  midnight.setHours(0, 0, 0, 0);
+  const dayFraction = (now - midnight.getTime()) / 86_400_000;
+  const pacingTarget = ledger.limit * (1 - dayFraction);
+
+  if (ledger.remaining < 6) return { mode: 'idle', reason: `only ${ledger.remaining} requests left today` };
+  if (ledger.remaining < pacingTarget) {
+    return { mode: 'idle', reason: `holding ${ledger.remaining} requests for later in the day` };
+  }
+  return { mode: 'live', reason: 'ahead of the daily burn rate' };
+}
+
 let lastAttempt = 0;
 let inFlight: Promise<unknown> | null = null;
 
@@ -556,8 +618,10 @@ export async function revalidateFeed(
   const now = Date.now();
   if (!options.force && now - lastAttempt < REVALIDATE_FLOOR) return false;
 
-  const meta = await feedMeta();
-  if (!options.force && meta && !meta.stale && meta.fixtureCount > 0) return false;
+  // Traffic may only trigger what the budget policy already allows; otherwise
+  // a busy morning would spend the whole day's allowance before noon.
+  const plan = options.force ? { mode: 'full' as CollectionMode, reason: 'forced' } : await collectionPlan();
+  if (plan.mode === 'idle') return false;
 
   if (!options.force) {
     const lock = await readCache<number>(LOCK_KEY, false);
@@ -568,7 +632,8 @@ export async function revalidateFeed(
   const run = (async () => {
     try {
       await writeCache(LOCK_KEY, now, REVALIDATE_FLOOR, 'api-football');
-      await refreshProviderFeed();
+      if (plan.mode === 'full') await refreshProviderFeed();
+      else await refreshLiveNow();
     } catch {
       /* the feed keeps serving its last good snapshot */
     } finally {

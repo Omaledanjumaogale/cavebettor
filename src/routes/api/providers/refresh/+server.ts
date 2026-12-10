@@ -1,7 +1,7 @@
 import { json } from '@sveltejs/kit';
 import { refreshLearning } from '#lib/server/learning';
 import { syncSecret } from '#lib/server/live';
-import { FEED_SPORTS, feedMeta, mergedFixtures, refreshProviderFeed, refreshLiveNow } from '#lib/server/feed';
+import { FEED_SPORTS, collectionPlan, feedMeta, mergedFixtures, refreshProviderFeed, refreshLiveNow } from '#lib/server/feed';
 import { refreshMarketPrices } from '#lib/server/providers/marketFeed';
 import { apiFootballSportUsage, budgetSnapshot } from '#lib/server/providers/budget';
 import { recentProviderCalls, type ApiFootballSport } from '#lib/server/providers/apiFootball';
@@ -17,9 +17,6 @@ function authorised(request: Request): boolean {
   return Boolean(expected) && diff === 0;
 }
 
-const FULL_REFRESH_AFTER = 6 * 3600_000;
-const LIVE_SWEEP_AFTER = 12 * 60_000;
-
 function parseSport(value: string | null | undefined): ApiFootballSport | null {
   const sport = (value ?? '').trim().toLowerCase();
   return (FEED_SPORTS as string[]).includes(sport) ? (sport as ApiFootballSport) : null;
@@ -28,32 +25,12 @@ function parseSport(value: string | null | undefined): ApiFootballSport | null {
 /**
  * Decide what the collector should spend on this tick.
  *
- * The API-Sports plan allows 100 requests a day for the whole account, so the
- * live sweep is paced against the clock: it only runs while the remaining
- * allowance is ahead of an even burn across the day. That spreads live scores
- * over the full 24 hours instead of exhausting the plan by mid-morning.
+ * The policy itself lives in the feed module so the scheduled collector and
+ * the background revalidation cannot drift apart; this is the route's view of
+ * the same decision.
  */
 async function autoPlan(sport?: ApiFootballSport | null): Promise<{ mode: 'full' | 'live' | 'idle'; reason: string }> {
-  const meta = await feedMeta();
-  if (!meta || !meta.fixtureCount) return { mode: 'full', reason: 'no cached feed yet' };
-  if (sport && !meta.sports?.[sport]) return { mode: 'full', reason: `${sport} has no collected fixtures yet` };
-  if (meta.ageMs > FULL_REFRESH_AFTER) return { mode: 'full', reason: 'fixture window older than 6h' };
-  if (meta.ageMs < LIVE_SWEEP_AFTER) return { mode: 'idle', reason: 'feed is fresh' };
-
-  const ledger = (await budgetSnapshot()).find((entry) => entry.provider === 'api-football');
-  if (!ledger) return { mode: 'live', reason: 'no budget ledger recorded' };
-
-  const now = Date.now();
-  const midnight = new Date(now);
-  midnight.setHours(0, 0, 0, 0);
-  const dayFraction = (now - midnight.getTime()) / 86_400_000;
-  const pacingTarget = ledger.limit * (1 - dayFraction);
-
-  if (ledger.remaining < 6) return { mode: 'idle', reason: `only ${ledger.remaining} requests left today` };
-  if (ledger.remaining < pacingTarget) {
-    return { mode: 'idle', reason: `holding ${ledger.remaining} requests for later in the day` };
-  }
-  return { mode: 'live', reason: 'ahead of the daily burn rate' };
+  return collectionPlan(sport);
 }
 
 /**

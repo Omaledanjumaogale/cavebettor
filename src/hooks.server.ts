@@ -6,6 +6,7 @@ import { sessionFromCookies, clearSessionCookie } from "#lib/server/auth";
 import { registerCacheEnv } from "#lib/server/cache";
 import { checkDevice, MAX_DEVICES } from "#lib/server/devices";
 import { readSubscription } from "#lib/server/subscriptions";
+import { revalidateFeed } from "#lib/server/feed";
 
 const DEVICE_COOKIE = "cb_device";
 const DEVICE_COOKIE_MS = 365 * 86_400_000;
@@ -91,8 +92,11 @@ export const handle: Handle = async ({ event, resolve }) => {
       }
     ).platform?.context?.waitUntil;
     if (schedule) {
-      const { revalidateFeed } = await import("#lib/server/feed");
-      schedule(revalidateFeed(schedule).catch(() => false));
+      try {
+        schedule(Promise.resolve(revalidateFeed(schedule)).catch(() => false));
+      } catch {
+        /* feed freshness is best effort — never fail a page for it */
+      }
     }
   }
 
