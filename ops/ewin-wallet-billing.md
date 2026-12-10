@@ -85,3 +85,6 @@ curl -s -X POST "$EWIN_CONVEX_SITE_URL/wallet/v1" \
 A `200` with the harmonization echo means steps 1–2 are done; `401` means the
 key is missing or mismatched; `400` with a generic message means the platform
 is not registered/verified yet.
+
+Cross-platform: sister platforms consume GET /api/shared/fixtures?sport=<sport>
+and the provider-first GET /api/fixtures feed. Bundle rebuilds publish both.
