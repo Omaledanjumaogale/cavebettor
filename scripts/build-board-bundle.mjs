@@ -73,6 +73,45 @@ for (const fixture of playable) {
 }
 log(`computed in ${Math.round(performance.now() - started)}ms`);
 
+const slimRec = (rec) =>
+  rec
+    ? {
+        selection: rec.selection,
+        market: rec.market,
+        marketId: rec.marketId ?? null,
+        odds: rec.odds,
+        modelProbability: rec.modelProbability,
+        edge: rec.edge,
+        confidence: rec.confidence,
+        stakeNgn: rec.stakeNgn ?? 0,
+        kellyStake: rec.kellyStake ?? 0,
+        risk: rec.risk ?? null
+      }
+    : null;
+
+/** The cross-platform prediction shape: everything a sister platform needs
+ * to strength-blend its own model with CaveBettor's frozen call, nothing it
+ * cannot honour. */
+function slimPrediction(p) {
+  return {
+    probabilities: p.probabilities,
+    confidence: p.confidence,
+    edge: p.edge,
+    expectedGoals: p.expectedGoals ?? null,
+    expectedPoints: p.expectedPoints ?? null,
+    over15: p.over15 ?? null,
+    over25: p.over25 ?? null,
+    over35: p.over35 ?? null,
+    bothTeamsScore: p.bothTeamsScore ?? null,
+    recommended: slimRec(p.recommended),
+    recommendations: (p.recommendations ?? []).slice(0, 3).map(slimRec),
+    valueBets: (p.valueBets ?? []).slice(0, 4),
+    topScorelines: (p.topScorelines ?? []).slice(0, 3),
+    insights: (p.insights ?? []).slice(0, 3)
+  };
+}
+
+const sharedBySport = {};
 const chunks = [];
 for (let i = 0; i < rows.length; i += CHUNK_SIZE) {
   const slice = rows.slice(i, i + CHUNK_SIZE);
@@ -88,6 +127,9 @@ for (let i = 0; i < rows.length; i += CHUNK_SIZE) {
     if (!f.homeTeam || !f.awayTeam || !f.league) {
       log(`  WARNING ${f.id}: unresolved team/league records (home=${!!f.homeTeam}, away=${!!f.awayTeam}, league=${!!f.league})`);
     }
+    // Keep every small scalar the detail/analysis surfaces render (venue,
+    // round, periods, officials, source) so a bundle-served analysis page is
+    // complete, not just named. Bulky arrays (stats, lineups) stay out.
     row.fixture = {
       id: f.id,
       sport: f.sport,
@@ -99,10 +141,30 @@ for (let i = 0; i < rows.length; i += CHUNK_SIZE) {
       score: f.score ?? { home: 0, away: 0 },
       minute: f.minute ?? null,
       period: f.period ?? '',
+      periods: f.periods ?? null,
+      venue: f.venue ?? '',
+      round: f.round ?? '',
+      officials: f.officials ?? null,
+      source: f.source ?? 'api-football',
       finishedAt: f.finishedAt ?? null
     };
   }
   chunks.push({ rows: slice, teams, leagues });
+
+  // ── Shared distribution documents (consumed by PuntersEdge & PulseOdds) ──
+  // One doc per sport: slim fixtures + exact team/league dictionaries + a
+  // slimmed frozen prediction per fixture. Served publicly by
+  // GET /api/shared/fixtures?sport=… so sister platforms project the SAME
+  // real slate instead of their own stale snapshots.
+  for (const row of slice) {
+    const f = row.fixture;
+    const doc = sharedBySport[f.sport] ??= { fixtures: [], predictions: {}, teams: {}, leagues: {} };
+    doc.fixtures.push(f);
+    doc.predictions[f.id] = slimPrediction(row.prediction);
+    if (teams[f.homeId]) doc.teams[f.homeId] = teams[f.homeId];
+    if (teams[f.awayId]) doc.teams[f.awayId] = teams[f.awayId];
+    if (leagues[f.leagueId]) doc.leagues[f.leagueId] = leagues[f.leagueId];
+  }
 }
 
 const dayKey = (iso) => {
@@ -136,7 +198,9 @@ mkdirSync(localDir, { recursive: true });
 // Keys are WITHOUT extension: readCache derives its R2 path as
 // `cavebettor/<key>.json`, so uploading must not append another .json.
 async function put(key, body) {
-  writeFileSync(`${localDir}/${key.replace('boards/', 'boards-')}`, body);
+  const localPath = `${localDir}/${key.replace('boards/', 'boards-')}`;
+  mkdirSync(localPath.slice(0, localPath.lastIndexOf('/')), { recursive: true });
+  writeFileSync(localPath, body);
   if (!ACCOUNT || !TOKEN) return;
   const res = await fetch(`${API}/${encodeURIComponent(`cavebettor/${key}.json`)}`, {
     method: 'PUT',
@@ -150,4 +214,15 @@ await put('boards/manifest', envelope(manifest));
 for (let i = 0; i < chunks.length; i += 1) {
   await put(`boards/chunk-${String(i).padStart(3, '0')}`, envelope(chunks[i]));
 }
+
+// Publish the cross-platform shared docs + index (PuntersEdge / PulseOdds
+// read these via GET /api/shared/fixtures).
+const sharedIndex = [];
+for (const [sport, doc] of Object.entries(sharedBySport)) {
+  const body = envelope({ generatedAt: manifest.generatedAt, sport, count: doc.fixtures.length, ...doc });
+  await put(`shared/${sport}`, body);
+  sharedIndex.push({ sport, count: doc.fixtures.length, bytes: body.length });
+}
+await put('shared/index', envelope({ generatedAt: manifest.generatedAt, sports: sharedIndex }));
+log(`shared docs: ${sharedIndex.map((s) => `${s.sport}=${s.count}`).join(', ')}`);
 log(`done: ${chunks.length} chunks, ${rows.length} predictions, days: ${manifest.days.length}`);

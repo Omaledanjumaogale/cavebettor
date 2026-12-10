@@ -43,7 +43,8 @@ Markets:
 ${markets}`;
 }
 
-function deterministic(fixture: Fixture, prediction: Prediction): AnalysisResult {
+/** The template analysis used whenever every LLM provider is unreachable. */
+export function deterministicAnalysis(fixture: Fixture, prediction: Prediction): AnalysisResult {
   const home = homeTeam(fixture);
   const away = awayTeam(fixture);
   const favourite = prediction.probabilities.home >= prediction.probabilities.away ? home : away;
@@ -126,7 +127,7 @@ const ANALYST_BRIEF =
   'Emphasise value, risk and what would invalidate the read. Never promise winnings.';
 
 export async function generateAnalysis(fixture: Fixture, prediction = getPrediction(fixture)): Promise<AnalysisResult> {
-  const fallback = deterministic(fixture, prediction);
+  const fallback = deterministicAnalysis(fixture, prediction);
 
   // GuruBot is the shared E-WIN analyst and the first-choice provider. It has
   // its own model routing, so a CaveBettor LLM key is not required.
@@ -158,7 +159,7 @@ export async function generateAnalysis(fixture: Fixture, prediction = getPredict
     : privateEnv.OPENAI_MODEL || process.env.OPENAI_MODEL || 'gpt-4o-mini';
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 25_000);
+  const timeout = setTimeout(() => controller.abort(), 12_000);
   try {
     const res = await fetch(`${baseUrl.replace(/\/$/, '')}/chat/completions`, {
       method: 'POST',

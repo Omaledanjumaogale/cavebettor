@@ -103,7 +103,13 @@
     if (analysisLoading) return;
     analysisLoading = true;
     try {
-      const res = await fetch(`/api/analysis/${fixture.id}`);
+      // Bounded wait: an analyst provider that takes longer than this is
+      // treated as unavailable and the fallback card renders instead of a
+      // spinner that never resolves.
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 20_000);
+      const res = await fetch(`/api/analysis/${fixture.id}`, { signal: controller.signal });
+      clearTimeout(timer);
       analysis = await res.json();
     } catch {
       analysis = { provider: 'error', headline: 'Analyst unavailable', summary: 'Could not reach the analysis endpoint.', sections: [] };

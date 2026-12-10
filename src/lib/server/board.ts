@@ -148,6 +148,41 @@ export async function readBoardPredictions(ids: string[]): Promise<Map<string, P
   return out;
 }
 
+/**
+ * One bundle row with its team/league records attached, plus same-chunk
+ * rows from the same competition (the detail page's "related" strip).
+ * This is the fast path for the fixture-analysis page: one chunk read
+ * instead of parsing the whole feed on a cold isolate — the parse plus
+ * six on-demand predictions was what pushed full-analysis opens over the
+ * Workers CPU budget and into the 503 error page.
+ */
+export async function readBoardFixture(
+  fixtureId: string
+): Promise<{ row: BoardRow; related: BoardRow[] } | null> {
+  const manifest = await boardBundleReady();
+  if (!manifest) return null;
+  const at = manifest.ids.indexOf(fixtureId);
+  if (at < 0) return null;
+  const chunk = await readChunk(Math.floor(at / 100));
+  if (!chunk) return null;
+
+  const attach = (row: BoardRow): BoardRow => {
+    const fixture = row.fixture;
+    if (!fixture.homeTeam) fixture.homeTeam = chunk.teams[fixture.homeId];
+    if (!fixture.awayTeam) fixture.awayTeam = chunk.teams[fixture.awayId];
+    if (!fixture.league) fixture.league = chunk.leagues[fixture.leagueId];
+    return row;
+  };
+
+  const row = chunk.rows.find((candidate) => candidate.fixture.id === fixtureId);
+  if (!row) return null;
+  const related = chunk.rows
+    .filter((candidate) => candidate.fixture.leagueId === row.fixture.leagueId && candidate.fixture.id !== fixtureId)
+    .slice(0, 5)
+    .map(attach);
+  return { row: attach(row), related };
+}
+
 /** One precomputed prediction, or null when the bundle lacks the fixture. */
 export async function readBoardPrediction(fixtureId: string): Promise<PredictionSummary | null> {
   const map = await readBoardPredictions([fixtureId]);

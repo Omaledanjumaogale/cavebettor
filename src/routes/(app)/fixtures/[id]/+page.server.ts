@@ -2,29 +2,57 @@ import { error } from '@sveltejs/kit';
 import { LEAGUE_MAP, MODELS, TEAM_MAP, BOOKMAKERS } from '#lib/data/catalog';
 import { awayTeam, fixtureLeague, homeTeam, resolveTeam } from '#lib/data/registry';
 import { getFixture } from '#lib/engine/fixtures';
-import { getPrediction } from '#lib/engine/predictions';
+import { getPrediction, getPredictionSummary } from '#lib/engine/predictions';
 import { getLeagueTable } from '#lib/engine/analytics';
 import { pageFixtureUniverse } from '#lib/server/feed';
+import { readBoardFixture } from '#lib/server/board';
 import type { PageServerLoad } from './$types';
+import type { Fixture } from '#lib/types';
 
 export const load: PageServerLoad = async ({ params }) => {
-  const universe = await pageFixtureUniverse();
-  const fixture = universe.fixtures.find((f) => f.id === params.id) ?? getFixture(params.id);
-  if (!fixture) {
-    // Results leave the board 24 hours after full time; the settled markets
-    // stay in the retraining archive, not on a page.
-    throw error(404, 'This fixture has left the board. Results are archived 24 hours after full time and used to retrain the models.');
-  }
-  const prediction = getPrediction(fixture);
-  const cardFor = (f: typeof fixture) => getPrediction(f);
-  const league = fixtureLeague(fixture);
-  const home = homeTeam(fixture);
-  const away = awayTeam(fixture);
+  // Fast path: the CI bundle holds this fixture (with exact team/league
+  // records) in one chunk. Parsing the whole provider feed plus pricing the
+  // fixture and five neighbours in-request is what pushed full-analysis
+  // opens over the Workers CPU budget into the 503 error page, so the full
+  // feed is only touched when the bundle cannot serve the fixture
+  // (finished results, older windows, engine catalogue).
+  const bundled = await readBoardFixture(params.id).catch(() => null);
 
-  const related = universe.fixtures
-    .filter((f) => f.leagueId === fixture.leagueId && f.id !== fixture.id)
-    .slice(0, 5)
-    .map((f) => ({ fixture: f, prediction: cardFor(f) }));
+  let fixture: Fixture;
+  let league: ReturnType<typeof fixtureLeague>;
+  let home: ReturnType<typeof homeTeam>;
+  let away: ReturnType<typeof awayTeam>;
+  let prediction: ReturnType<typeof getPrediction>;
+  let related: { fixture: Fixture; prediction: ReturnType<typeof getPredictionSummary> }[];
+  if (bundled) {
+    fixture = bundled.row.fixture;
+    league = fixtureLeague(fixture);
+    home = homeTeam(fixture);
+    away = awayTeam(fixture);
+    // The detail surface needs the full market ladders, score grid and
+    // ensemble decomposition — one full pricing pass for THIS fixture only.
+    prediction = getPrediction(fixture);
+    related = bundled.related;
+  } else {
+    const universe = await pageFixtureUniverse();
+    const found = universe.fixtures.find((f) => f.id === params.id) ?? getFixture(params.id);
+    if (!found) {
+      // Results leave the board 24 hours after full time; the settled markets
+      // stay in the retraining archive, not on a page.
+      throw error(404, 'This fixture has left the board. Results are archived 24 hours after full time and used to retrain the models.');
+    }
+    fixture = found;
+    league = fixtureLeague(fixture);
+    home = homeTeam(fixture);
+    away = awayTeam(fixture);
+    prediction = getPrediction(fixture);
+    // Neighbours are cards, not analyses: summaries keep this load to one
+    // full pricing pass instead of six.
+    related = universe.fixtures
+      .filter((f) => f.leagueId === fixture.leagueId && f.id !== fixture.id)
+      .slice(0, 5)
+      .map((f) => ({ fixture: f, prediction: getPredictionSummary(f) }));
+  }
 
   return {
     fixture,
