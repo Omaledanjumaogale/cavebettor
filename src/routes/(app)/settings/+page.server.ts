@@ -1,4 +1,4 @@
-import { env as privateEnv } from '$env/dynamic/private';
+import * as env from '$app/env/private';
 import { referralSummary } from '#lib/server/referrals';
 import type { PageServerLoad } from './$types';
 

@@ -18,7 +18,7 @@
  * (or the RapidAPI equivalent).
  */
 
-import { env as privateEnv } from '$env/dynamic/private';
+import * as env from '$app/env/private';
 import { readCache, writeCache, deleteCache, writeCacheIfChanged } from '#lib/server/cache';
 import { commitApiFootball, releaseApiFootball, reserveApiFootball } from './budget';
 

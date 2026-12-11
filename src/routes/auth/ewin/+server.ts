@@ -1,5 +1,5 @@
 import { redirect } from '@sveltejs/kit';
-import { env as privateEnv } from '$env/dynamic/private';
+import * as env from '$app/env/private';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = ({ url }) => {

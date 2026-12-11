@@ -13,7 +13,7 @@
  * Odds API allowance is exhausted.
  */
 
-import { env as privateEnv } from '$env/dynamic/private';
+import * as env from '$app/env/private';
 import { readCache, writeCacheIfChanged } from '#lib/server/cache';
 import { commit, release, reserve } from './budget';
 

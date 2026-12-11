@@ -23,7 +23,7 @@
  * agreement, paused platform…) into a single HTTP 400, so the client reports
  * it as `bridge_rejected` and the UI explains the resolution steps.
  */
-import { env as privateEnv } from "$env/dynamic/private";
+import * as env from '$app/env/private';
 
 export type WalletOperation =
   "heartbeat" | "balance" | "quote" | "hold" | "release" | "refund";

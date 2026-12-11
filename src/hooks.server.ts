@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { json } from "@sveltejs/kit";
-import type { Handle } from "@sveltejs/kit";
-import { building } from "$app/environment";
+import type { Handle } from '@sveltejs/kit/hooks';
+import { building } from "$app/env";
 import { sessionFromCookies, clearSessionCookie } from "#lib/server/auth";
 import { registerCacheEnv } from "#lib/server/cache";
 import { checkDevice, MAX_DEVICES } from "#lib/server/devices";

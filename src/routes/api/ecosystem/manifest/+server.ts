@@ -1,5 +1,5 @@
 import { json } from '@sveltejs/kit';
-import { env as privateEnv } from '$env/dynamic/private';
+import * as env from '$app/env/private';
 import { appUrl, ecosystemDescriptor } from '#lib/ecosystem';
 import type { RequestHandler } from './$types';
 

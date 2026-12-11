@@ -1,5 +1,5 @@
 {
-  "extends": "./.svelte-kit/tsconfig.json",
+  "extends": "$app/tsconfig",
   "compilerOptions": {
     "allowJs": true,
     "checkJs": false,
@@ -22,6 +22,11 @@
     "vite.config.ts",
     "scripts",
     ".svelte-kit/ambient.d.ts",
-    ".svelte-kit/types/**/$types.d.ts"
+    ".svelte-kit/types/**/$types.d.ts",
+    ".svelte-kit/non-ambient.d.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "src/service-worker"
   ]
 }

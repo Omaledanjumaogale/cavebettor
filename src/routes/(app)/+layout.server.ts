@@ -1,5 +1,5 @@
 import { wireCounts } from '#lib/server/feed';
-import { env as privateEnv } from '$env/dynamic/private';
+import * as env from '$app/env/private';
 import { ECOSYSTEM, hubUrl } from '#lib/ecosystem';
 
 import type { LayoutServerLoad } from './$types';

@@ -1,4 +1,4 @@
-import { env as privateEnv } from '$env/dynamic/private';
+import * as env from '$app/env/private';
 import type { Fixture, Prediction } from '#lib/types';
 import { awayTeam, fixtureLeague, homeTeam } from '#lib/data/registry';
 import { getPrediction } from '#lib/engine/predictions';

@@ -7,7 +7,7 @@ import { readSettlements } from '#lib/server/feed';
 import { FINISHED_TTL_MS, SETTLEMENT_TTL_MS } from '#lib/server/lifecycle';
 import { providerConfigured } from '#lib/server/auth';
 import { listAccounts } from '#lib/server/accounts';
-import { env as privateEnv } from '$env/dynamic/private';
+import * as env from '$app/env/private';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals }) => {

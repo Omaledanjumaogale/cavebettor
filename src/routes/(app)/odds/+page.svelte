@@ -17,7 +17,7 @@
   const shownMarkets = $derived(marketFilter === 'all' ? selected.markets : selected.markets.filter((m: any) => m.group === marketFilter));
 
   function choose(id: string) {
-    goto(`/odds?id=${id}`, { keepFocus: true, noScroll: true });
+    goto(`/odds?id=${id}`, { keepFocus: true, reset: false });
   }
 </script>
 

@@ -15,7 +15,7 @@
  * local development and preview builds behave identically.
  */
 
-import { env as privateEnv } from '$env/dynamic/private';
+import * as env from '$app/env/private';
 import { readCache, writeCache } from '#lib/server/cache';
 
 export type BudgetPeriod = 'day' | 'month';

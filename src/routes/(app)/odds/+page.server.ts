@@ -1,4 +1,4 @@
-import { building } from '$app/environment';
+import { building } from '$app/env';
 import { BOOKMAKERS, LEAGUE_MAP, TEAM_MAP } from '#lib/data/catalog';
 import { awayTeam, fixtureLeague, homeTeam, resolveTeam } from '#lib/data/registry';
 import { getPrediction, summarisePrediction } from '#lib/engine/predictions';

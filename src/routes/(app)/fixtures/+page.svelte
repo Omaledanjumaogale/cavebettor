@@ -35,7 +35,7 @@
     for (const [k, v] of [...params.entries()]) {
       if (!v || v === 'all') params.delete(k);
     }
-    goto(`/fixtures${params.size ? `?${params}` : ''}`, { keepFocus: true, noScroll: true });
+    goto(`/fixtures${params.size ? `?${params}` : ''}`, { keepFocus: true, reset: false });
   }
 
   const freshness = $derived.by(() => {
@@ -190,7 +190,7 @@
       <input class="input !py-2 pl-9 text-[11.5px]" placeholder="Team or club…" bind:value={search} />
     </form>
     {#if data.filters.q || data.filters.league !== 'all' || data.filters.status !== 'upcoming' || data.filters.sport !== 'all' || data.filters.within !== 'all' || data.filters.day !== data.today}
-      <button onclick={() => goto('/fixtures', { noScroll: true })} class="btn btn-ghost shrink-0 !px-2.5 !py-1.5 text-[10.5px]"><CircleX size={12} /> Reset to today</button>
+      <button onclick={() => goto('/fixtures', { reset: false })} class="btn btn-ghost shrink-0 !px-2.5 !py-1.5 text-[10.5px]"><CircleX size={12} /> Reset to today</button>
     {/if}
   </div>
 
@@ -206,7 +206,7 @@
       <SlidersHorizontal size={28} class="text-fog-dim" />
       <h3 class="mt-3 text-[15px] font-semibold text-white">No fixtures match those filters</h3>
       <p class="mt-1 max-w-sm text-[12px] text-fog">Try a different sport or competition. The engine covers football, basketball, tennis, ice hockey and baseball.</p>
-      <button onclick={() => goto('/fixtures', { noScroll: true })} class="btn btn-primary mt-4 !py-2 text-[11.5px]">Reset filters</button>
+      <button onclick={() => goto('/fixtures', { reset: false })} class="btn btn-primary mt-4 !py-2 text-[11.5px]">Reset filters</button>
     </div>
   {:else if data.filters.view === 'grid'}
     <div class="space-y-5">

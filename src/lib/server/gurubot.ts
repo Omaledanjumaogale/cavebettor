@@ -1,4 +1,4 @@
-import { env as privateEnv } from '$env/dynamic/private';
+import * as env from '$app/env/private';
 
 /**
  * GuruBot — the E-WIN ecosystem's shared AI analyst.

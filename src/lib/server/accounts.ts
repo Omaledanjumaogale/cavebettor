@@ -12,7 +12,7 @@
  * and in Node during local development. Plain-text passwords are never
  * persisted, logged or returned.
  */
-import { env as privateEnv } from '$env/dynamic/private';
+import * as env from '$app/env/private';
 import { readCache, writeCache, deleteCache, listCache } from '#lib/server/cache';
 import type { AuthProvider, SessionUser } from '#lib/server/auth';
 

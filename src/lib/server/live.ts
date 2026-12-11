@@ -1,5 +1,5 @@
-import { env as publicEnv } from '$env/dynamic/public';
-import { env as privateEnv } from '$env/dynamic/private';
+import * as publicEnv from '$app/env/public';
+import * as env from '$app/env/private';
 import { ConvexHttpClient } from 'convex/browser';
 import { buildSnapshotBundle } from '#lib/snapshot';
 import type { Fixture } from '#lib/types';

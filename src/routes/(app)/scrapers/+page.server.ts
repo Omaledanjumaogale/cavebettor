@@ -5,7 +5,7 @@ import { scraperCapabilities } from '#lib/server/scrapers';
 import { readSnapshot } from '#lib/server/live';
 import { apiFootballSportUsage, budgetSnapshot } from '#lib/server/providers/budget';
 import type { DataSource } from '#lib/types';
-import { env as privateEnv } from '$env/dynamic/private';
+import * as env from '$app/env/private';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async () => {

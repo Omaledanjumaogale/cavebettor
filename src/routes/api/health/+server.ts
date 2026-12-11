@@ -1,6 +1,6 @@
 import { json } from '@sveltejs/kit';
-import { env as privateEnv } from '$env/dynamic/private';
-import { env as publicEnv } from '$env/dynamic/public';
+import * as env from '$app/env/private';
+import * as publicEnv from '$app/env/public';
 import { getFixtures } from '#lib/engine/fixtures';
 import { DATA_SOURCES, MODELS } from '#lib/data/catalog';
 import { convexConfigured, liveSyncStatus, readSnapshot } from '#lib/server/live';

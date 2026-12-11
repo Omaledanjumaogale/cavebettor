@@ -1,6 +1,6 @@
 import { json } from '@sveltejs/kit';
-import { env as privateEnv } from '$env/dynamic/private';
-import { env as publicEnv } from '$env/dynamic/public';
+import * as env from '$app/env/private';
+import * as publicEnv from '$app/env/public';
 import { appUrl, ECOSYSTEM, hubUrl } from '#lib/ecosystem';
 import { convexConfigured } from '#lib/server/live';
 import { gurubotConfigured, gurubotHealth } from '#lib/server/gurubot';
