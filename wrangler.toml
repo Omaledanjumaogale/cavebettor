@@ -46,6 +46,8 @@ PUBLIC_CONVEX_URL = "https://expert-goose-697.eu-west-1.convex.cloud"
 PUBLIC_CONVEX_SITE_URL = "https://expert-goose-697.eu-west-1.convex.site"
 PUBLIC_SITE_URL = "https://cavebettor.ewinproject.org"
 EWIN_SITE_URL = "https://ewinproject.org"
+# Hub wallet bridge (EWIN_WALLET_KEY_CAVEBETTOR is a Worker secret, set via API)
+EWIN_CONVEX_SITE_URL = "https://affable-dragon-883.eu-west-1.convex.site"
 GURUBOT_URL = "https://gurubot.ewinproject.org"
 
 # Bulk provider fixtures, odds and training archives live in R2.
