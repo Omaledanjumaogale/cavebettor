@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "CaveBettor â€” harmonised sports prediction, odds intelligence and bankroll analytics workspace.",
+  "description": "CaveBettor \u00e2\u20ac\u201d harmonised sports prediction, odds intelligence and bankroll analytics workspace.",
   "scripts": {
     "dev": "vite dev",
     "build": "node scripts/write-build-info.mjs && node scripts/fetch-r2-snapshot.mjs && npx tsx scripts/build-board-bundle.mjs && vite build && npm run verify:static && npm run production:deploy",
@@ -65,5 +65,9 @@
   },
   "optionalDependencies": {
     "@cloudflare/workerd-windows-64": "^1.20261119.1"
+  },
+  "overrides": {
+    "ws": "^8.23.1",
+    "undici": "^7.30.1"
   }
 }
