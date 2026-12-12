@@ -18,9 +18,9 @@ export const GET: RequestHandler = async () => {
   const sync: any = await liveSyncStatus();
   const llmProvider = gurubotConfigured()
     ? 'gurubot'
-    : privateEnv.AGNES_AI_KEY || process.env.AGNES_AI_KEY
+    : env.AGNES_AI_KEY || process.env.AGNES_AI_KEY
       ? 'agnes'
-      : privateEnv.OPENAI_API_KEY || process.env.OPENAI_API_KEY
+      : env.OPENAI_API_KEY || process.env.OPENAI_API_KEY
         ? 'openai'
         : 'grounded-template';
   return json({
@@ -41,16 +41,16 @@ export const GET: RequestHandler = async () => {
     models: MODELS.filter((m) => m.status === 'production').length,
     sources: DATA_SOURCES.length,
     llm: llmProvider,
-    llmModel: privateEnv.AGNES_MODEL || process.env.AGNES_MODEL || privateEnv.OPENAI_MODEL || process.env.OPENAI_MODEL || null,
+    llmModel: env.AGNES_MODEL || process.env.AGNES_MODEL || env.OPENAI_MODEL || process.env.OPENAI_MODEL || null,
     convex: convexConfigured() ? 'configured' : 'local-engine',
     convexSync: sync?.state
       ? { lastSyncedAt: sync.state.lastSyncedAt, fixtures: sync.state.fixtures, predictions: sync.state.predictions, valueSelections: sync.state.valueSelections }
       : null,
     auth: {
-      google: Boolean(privateEnv.GOOGLE_CLIENT_ID || process.env.GOOGLE_CLIENT_ID),
-      github: Boolean(privateEnv.GITHUB_CLIENT_ID || process.env.GITHUB_CLIENT_ID),
-      ewin: Boolean(privateEnv.EWIN_CONVEX_SITE_URL || process.env.EWIN_CONVEX_SITE_URL),
-      admin: Boolean(privateEnv.SUPER_ADMIN_EMAIL || process.env.SUPER_ADMIN_EMAIL)
+      google: Boolean(env.GOOGLE_CLIENT_ID || process.env.GOOGLE_CLIENT_ID),
+      github: Boolean(env.GITHUB_CLIENT_ID || process.env.GITHUB_CLIENT_ID),
+      ewin: Boolean(env.EWIN_CONVEX_SITE_URL || process.env.EWIN_CONVEX_SITE_URL),
+      admin: Boolean(env.SUPER_ADMIN_EMAIL || process.env.SUPER_ADMIN_EMAIL)
     },
     site: publicEnv.PUBLIC_SITE_URL || process.env.PUBLIC_SITE_URL || null,
     currency: 'NGN',
@@ -64,9 +64,9 @@ export const GET: RequestHandler = async () => {
     },
     ecosystem: {
       appId: ECOSYSTEM.id,
-      hub: hubUrl(privateEnv.EWIN_SITE_URL),
+      hub: hubUrl(env.EWIN_SITE_URL),
       descriptor: '/api/ecosystem/manifest',
-      sso: Boolean(privateEnv.EWIN_CONVEX_SITE_URL || process.env.EWIN_CONVEX_SITE_URL),
+      sso: Boolean(env.EWIN_CONVEX_SITE_URL || process.env.EWIN_CONVEX_SITE_URL),
       version: ecosystemDescriptor(appUrl(publicEnv.PUBLIC_SITE_URL)).version
     },
     gurubot: {

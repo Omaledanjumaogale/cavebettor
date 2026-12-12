@@ -35,7 +35,7 @@
     for (const [k, v] of [...params.entries()]) {
       if (!v || v === 'all') params.delete(k);
     }
-    goto(`/fixtures${params.size ? `?${params}` : ''}`, { keepFocus: true, reset: false });
+    goto(`/fixtures${params.size ? `?${params}` : ''}`, { reset: false });
   }
 
   const freshness = $derived.by(() => {

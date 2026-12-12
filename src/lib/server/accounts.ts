@@ -122,7 +122,7 @@ function accountKey(email: string): string {
 }
 
 function cloudSecret(): string {
-  return privateEnv.CAVEBETTOR_SYNC_SECRET || process.env.CAVEBETTOR_SYNC_SECRET || '';
+  return env.CAVEBETTOR_SYNC_SECRET || process.env.CAVEBETTOR_SYNC_SECRET || '';
 }
 
 type CloudState = 'ok' | 'down' | 'unconfigured';

@@ -30,7 +30,7 @@ async function hubHealth(url: string, timeoutMs = 2_500) {
 }
 
 export const GET: RequestHandler = async ({ url }) => {
-  const hub = hubUrl(privateEnv.EWIN_SITE_URL);
+  const hub = hubUrl(env.EWIN_SITE_URL);
   const [gurubot, hubState] = await Promise.all([gurubotHealth(2_500), hubHealth(hub)]);
   return json(
     {
@@ -42,7 +42,7 @@ export const GET: RequestHandler = async ({ url }) => {
         url: publicEnv.PUBLIC_CONVEX_URL || process.env.PUBLIC_CONVEX_URL || null
       },
       wallet: {
-        configured: Boolean(privateEnv.EWIN_CONVEX_SITE_URL || process.env.EWIN_CONVEX_SITE_URL),
+        configured: Boolean(env.EWIN_CONVEX_SITE_URL || process.env.EWIN_CONVEX_SITE_URL),
         bridge: 'hmac-v1'
       }
     },

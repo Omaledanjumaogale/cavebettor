@@ -63,7 +63,7 @@ export async function liveSyncStatus() {
 }
 
 export function syncSecret() {
-  return privateEnv.CAVEBETTOR_SYNC_SECRET || process.env.CAVEBETTOR_SYNC_SECRET || '';
+  return env.CAVEBETTOR_SYNC_SECRET || process.env.CAVEBETTOR_SYNC_SECRET || '';
 }
 
 /** Push the current engine read model into Convex. Used by the admin sync route and CLI. */

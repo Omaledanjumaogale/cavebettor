@@ -13,7 +13,7 @@ export const prerender = false;
  * endpoints without hard-coding them on both sides.
  */
 export const GET: RequestHandler = async ({ url }) => {
-  const site = privateEnv.PUBLIC_SITE_URL || process.env.PUBLIC_SITE_URL || url.origin;
+  const site = env.PUBLIC_SITE_URL || process.env.PUBLIC_SITE_URL || url.origin;
   const descriptor = ecosystemDescriptor(appUrl(site));
   return json(descriptor, {
     headers: {

@@ -94,7 +94,7 @@ interface LedgerRow {
 
 /** Shared secret used to authorise ledger mutations on the Convex side. */
 function ledgerSecret(): string {
-  return privateEnv.CAVEBETTOR_SYNC_SECRET || process.env.CAVEBETTOR_SYNC_SECRET || '';
+  return env.CAVEBETTOR_SYNC_SECRET || process.env.CAVEBETTOR_SYNC_SECRET || '';
 }
 
 const memory = new Map<string, LedgerRow>();

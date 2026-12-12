@@ -147,16 +147,16 @@ export async function generateAnalysis(fixture: Fixture, prediction = getPredict
     }
   }
 
-  const agnesKey = privateEnv.AGNES_AI_KEY || process.env.AGNES_AI_KEY;
-  const openaiKey = privateEnv.OPENAI_API_KEY || process.env.OPENAI_API_KEY;
+  const agnesKey = env.AGNES_AI_KEY || process.env.AGNES_AI_KEY;
+  const openaiKey = env.OPENAI_API_KEY || process.env.OPENAI_API_KEY;
   const apiKey = agnesKey || openaiKey;
   if (!apiKey) return fallback;
   const baseUrl = agnesKey
-    ? privateEnv.AGNES_API_BASE_URL || process.env.AGNES_API_BASE_URL || 'https://apihub.agnes-ai.com/v1'
+    ? env.AGNES_API_BASE_URL || process.env.AGNES_API_BASE_URL || 'https://apihub.agnes-ai.com/v1'
     : 'https://api.openai.com/v1';
   const model = agnesKey
-    ? privateEnv.AGNES_MODEL || process.env.AGNES_MODEL || 'agnes-3.0-flash'
-    : privateEnv.OPENAI_MODEL || process.env.OPENAI_MODEL || 'gpt-4o-mini';
+    ? env.AGNES_MODEL || process.env.AGNES_MODEL || 'agnes-3.0-flash'
+    : env.OPENAI_MODEL || process.env.OPENAI_MODEL || 'gpt-4o-mini';
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 12_000);

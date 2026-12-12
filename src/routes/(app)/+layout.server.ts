@@ -27,8 +27,8 @@ export const load: LayoutServerLoad = async () => {
     // The shell needs the hub link and the app id; both are public.
     ecosystem: {
       appId: ECOSYSTEM.id,
-      hubUrl: hubUrl(privateEnv.EWIN_SITE_URL),
-      sso: Boolean(privateEnv.EWIN_CONVEX_SITE_URL || process.env.EWIN_CONVEX_SITE_URL),
+      hubUrl: hubUrl(env.EWIN_SITE_URL),
+      sso: Boolean(env.EWIN_CONVEX_SITE_URL || process.env.EWIN_CONVEX_SITE_URL),
       descriptor: '/.well-known/ewin-app.json'
     }
   };

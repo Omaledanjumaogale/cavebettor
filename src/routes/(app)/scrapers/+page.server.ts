@@ -47,10 +47,10 @@ export const load: PageServerLoad = async () => {
       oddsApi: Boolean(process.env.THE_ODDS_API_KEY),
       oddApi: Boolean(process.env.ODD_API_KEY),
       balldontlie: Boolean(process.env.BALLDONTLIE_KEY),
-      llm: Boolean(privateEnv.AGNES_AI_KEY || process.env.AGNES_AI_KEY || privateEnv.OPENAI_API_KEY || process.env.OPENAI_API_KEY),
-      paystack: Boolean(privateEnv.PAYSTACK_SECRET_KEY || process.env.PAYSTACK_SECRET_KEY),
-      resend: Boolean(privateEnv.RESEND_API_KEY || process.env.RESEND_API_KEY),
-      r2: Boolean(privateEnv.R2_ACCESS_KEY_ID || process.env.R2_ACCESS_KEY_ID)
+      llm: Boolean(env.AGNES_AI_KEY || process.env.AGNES_AI_KEY || env.OPENAI_API_KEY || process.env.OPENAI_API_KEY),
+      paystack: Boolean(env.PAYSTACK_SECRET_KEY || process.env.PAYSTACK_SECRET_KEY),
+      resend: Boolean(env.RESEND_API_KEY || process.env.RESEND_API_KEY),
+      r2: Boolean(env.R2_ACCESS_KEY_ID || process.env.R2_ACCESS_KEY_ID)
     }
   };
 };

@@ -92,14 +92,14 @@ export const load: PageServerLoad = async ({ locals }) => {
     ? (revenue.at(-1)?.subscribers ?? 0) - (revenue.at(-2)?.subscribers ?? 0)
     : directory.filter((account) => (account.createdAt ?? '').slice(0, 7) === thisMonth).length -
       directory.filter((account) => (account.createdAt ?? '').slice(0, 7) === lastMonth).length;
-  const site = privateEnv.PUBLIC_SITE_URL || process.env.PUBLIC_SITE_URL || 'https://cavebettor.ewinproject.org';
+  const site = env.PUBLIC_SITE_URL || process.env.PUBLIC_SITE_URL || 'https://cavebettor.ewinproject.org';
   const integrations = [
     { id: 'google', label: 'Google OAuth', detail: 'OpenID · email · profile', status: providerConfigured('google') ? 'Configured' : 'Missing keys', callback: `${site}/auth/google/callback` },
     { id: 'github', label: 'GitHub OAuth', detail: 'read:user · user:email', status: providerConfigured('github') ? 'Configured' : 'Missing keys', callback: `${site}/auth/github/callback` },
-    { id: 'ewin', label: 'E-WIN Hub SSO', detail: 'Single-use signed ticket', status: privateEnv.EWIN_CONVEX_SITE_URL ? 'Configured' : 'Missing keys', callback: `${site}/auth/ewin/callback` },
-    { id: 'agnes', label: 'Agnes AI', detail: privateEnv.AGNES_MODEL || 'agnes-3.0-flash', status: privateEnv.AGNES_AI_KEY ? 'Live' : 'Missing key', callback: null },
+    { id: 'ewin', label: 'E-WIN Hub SSO', detail: 'Single-use signed ticket', status: env.EWIN_CONVEX_SITE_URL ? 'Configured' : 'Missing keys', callback: `${site}/auth/ewin/callback` },
+    { id: 'agnes', label: 'Agnes AI', detail: env.AGNES_MODEL || 'agnes-3.0-flash', status: env.AGNES_AI_KEY ? 'Live' : 'Missing key', callback: null },
     { id: 'convex', label: 'Convex live sync', detail: 'Snapshots with local fallback', status: overview ? 'Live' : 'Fallback', callback: null },
-    { id: 'resend', label: 'Resend email', detail: privateEnv.RESEND_FROM_EMAIL || 'Not configured', status: privateEnv.RESEND_API_KEY ? 'Configured' : 'Missing key', callback: null }
+    { id: 'resend', label: 'Resend email', detail: env.RESEND_FROM_EMAIL || 'Not configured', status: env.RESEND_API_KEY ? 'Configured' : 'Missing key', callback: null }
   ];
   return {
     adminUser: locals.user,

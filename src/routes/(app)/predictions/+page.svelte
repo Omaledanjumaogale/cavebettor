@@ -15,7 +15,7 @@
   function update(patch: Record<string, string>) {
     const params = new URLSearchParams({ sport: data.filters.sport, sort: data.filters.sort, mode: data.filters.mode, ...patch });
     for (const [k, v] of [...params.entries()]) if (!v || v === 'all') params.delete(k);
-    goto(`/predictions${params.size ? `?${params}` : ''}`, { keepFocus: true, reset: false });
+    goto(`/predictions${params.size ? `?${params}` : ''}`, { reset: false });
   }
 
   const top = $derived(data.page === 1 ? data.bets.slice(0, 3) : []);

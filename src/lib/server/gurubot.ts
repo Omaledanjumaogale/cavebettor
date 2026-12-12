@@ -11,7 +11,7 @@ import * as env from '$app/env/private';
 const DEFAULT_URL = 'https://gurubot.ewinproject.org';
 
 export function gurubotUrl(): string {
-  return (privateEnv.GURUBOT_URL || process.env.GURUBOT_URL || DEFAULT_URL).replace(/\/$/, '');
+  return (env.GURUBOT_URL || process.env.GURUBOT_URL || DEFAULT_URL).replace(/\/$/, '');
 }
 
 export function gurubotConfigured(): boolean {
@@ -47,7 +47,7 @@ async function request(path: string, init: RequestInit, timeoutMs: number) {
 export async function askGuruBot(message: string, timeoutMs = 12_000): Promise<GuruBotAnswer | null> {
   const prompt = message.trim();
   if (!prompt) return null;
-  const key = privateEnv.GURUBOT_API_KEY || process.env.GURUBOT_API_KEY || '';
+  const key = env.GURUBOT_API_KEY || process.env.GURUBOT_API_KEY || '';
   try {
     const res = await request('/api/chat', {
       method: 'POST',

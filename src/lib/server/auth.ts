@@ -22,9 +22,9 @@ const SESSION_MS = 7 * 86_400_000;
 
 function secret() {
   return (
-    privateEnv.ADMIN_SESSION_SECRET ||
+    env.ADMIN_SESSION_SECRET ||
     process.env.ADMIN_SESSION_SECRET ||
-    privateEnv.SESSION_SECRET ||
+    env.SESSION_SECRET ||
     process.env.SESSION_SECRET ||
     ''
   );
@@ -124,15 +124,15 @@ export function safeNext(value: string | null | undefined) {
 
 export function adminCredentialsConfigured() {
   return Boolean(
-    (privateEnv.SUPER_ADMIN_EMAIL || process.env.SUPER_ADMIN_EMAIL) &&
-      (privateEnv.SUPER_ADMIN_PASSWORD || process.env.SUPER_ADMIN_PASSWORD) &&
+    (env.SUPER_ADMIN_EMAIL || process.env.SUPER_ADMIN_EMAIL) &&
+      (env.SUPER_ADMIN_PASSWORD || process.env.SUPER_ADMIN_PASSWORD) &&
       secret()
   );
 }
 
 export function verifyAdminPassword(email: string, password: string) {
-  const expectedEmail = (privateEnv.SUPER_ADMIN_EMAIL || process.env.SUPER_ADMIN_EMAIL || '').toLowerCase();
-  const expectedPassword = privateEnv.SUPER_ADMIN_PASSWORD || process.env.SUPER_ADMIN_PASSWORD || '';
+  const expectedEmail = (env.SUPER_ADMIN_EMAIL || process.env.SUPER_ADMIN_EMAIL || '').toLowerCase();
+  const expectedPassword = env.SUPER_ADMIN_PASSWORD || process.env.SUPER_ADMIN_PASSWORD || '';
   if (!expectedEmail || !expectedPassword) return false;
   const emailOk = email.trim().toLowerCase() === expectedEmail;
   const a = Buffer.from(password);
@@ -148,7 +148,7 @@ export function hashToken(value: string) {
 /* Convex session mirror (best effort, never blocks sign-in) */
 
 const convexUrl = publicEnv.PUBLIC_CONVEX_URL || process.env.PUBLIC_CONVEX_URL || '';
-const syncSecret = privateEnv.CAVEBETTOR_SYNC_SECRET || process.env.CAVEBETTOR_SYNC_SECRET || '';
+const syncSecret = env.CAVEBETTOR_SYNC_SECRET || process.env.CAVEBETTOR_SYNC_SECRET || '';
 let client: ConvexHttpClient | null = null;
 
 function convex() {
@@ -215,8 +215,8 @@ export async function revokeMirror(session: SessionUser | null) {
 
 export function providerConfig(provider: 'google' | 'github') {
   if (provider === 'google') {
-    const clientId = privateEnv.GOOGLE_CLIENT_ID || process.env.GOOGLE_CLIENT_ID || '';
-    const clientSecret = privateEnv.GOOGLE_CLIENT_SECRET || process.env.GOOGLE_CLIENT_SECRET || '';
+    const clientId = env.GOOGLE_CLIENT_ID || process.env.GOOGLE_CLIENT_ID || '';
+    const clientSecret = env.GOOGLE_CLIENT_SECRET || process.env.GOOGLE_CLIENT_SECRET || '';
     return {
       clientId,
       clientSecret,
@@ -225,8 +225,8 @@ export function providerConfig(provider: 'google' | 'github') {
       scope: 'openid email profile'
     };
   }
-  const clientId = privateEnv.GITHUB_CLIENT_ID || process.env.GITHUB_CLIENT_ID || '';
-  const clientSecret = privateEnv.GITHUB_CLIENT_SECRET || process.env.GITHUB_CLIENT_SECRET || '';
+  const clientId = env.GITHUB_CLIENT_ID || process.env.GITHUB_CLIENT_ID || '';
+  const clientSecret = env.GITHUB_CLIENT_SECRET || process.env.GITHUB_CLIENT_SECRET || '';
   return {
     clientId,
     clientSecret,
@@ -307,7 +307,7 @@ export async function exchangeOAuth(provider: 'google' | 'github', code: string,
 
 /** Redeem a short-lived E-WIN SSO ticket at the Hub. */
 export async function redeemEwinTicket(ticket: string) {
-  const hub = privateEnv.EWIN_CONVEX_SITE_URL || process.env.EWIN_CONVEX_SITE_URL || '';
+  const hub = env.EWIN_CONVEX_SITE_URL || process.env.EWIN_CONVEX_SITE_URL || '';
   if (!hub || !ticket) return null;
   try {
     const res = await fetch(`${hub.replace(/\/$/, '')}/sso/redeem`, {

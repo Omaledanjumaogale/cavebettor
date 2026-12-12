@@ -46,7 +46,7 @@ function toHex(bytes: Uint8Array): string {
 
 export function walletSiteUrl(): string {
   return (
-    privateEnv.EWIN_CONVEX_SITE_URL ||
+    env.EWIN_CONVEX_SITE_URL ||
     process.env.EWIN_CONVEX_SITE_URL ||
     ""
   ).replace(/\/$/, "");
@@ -54,7 +54,7 @@ export function walletSiteUrl(): string {
 
 export function walletKey(): string {
   return (
-    privateEnv.EWIN_WALLET_KEY_CAVEBETTOR ||
+    env.EWIN_WALLET_KEY_CAVEBETTOR ||
     process.env.EWIN_WALLET_KEY_CAVEBETTOR ||
     ""
   );

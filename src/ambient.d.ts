@@ -1,4 +1,6 @@
 declare module '$app/env/private' {
+  export const RESEND_FROM_EMAIL: string | undefined;
+
   export const ADMIN_SESSION_SECRET: string | undefined;
   export const AGNES_AI_KEY: string | undefined;
   export const AGNES_API_BASE_URL: string | undefined;
@@ -29,4 +31,9 @@ declare module '$app/env/private' {
   export const SUPER_ADMIN_EMAIL: string | undefined;
   export const SUPER_ADMIN_PASSWORD: string | undefined;
   export const THE_ODDS_API_KEY: string | undefined;
+}
+
+declare module '$app/env/public' {
+  export const PUBLIC_CONVEX_URL: string | undefined;
+  export const PUBLIC_SITE_URL: string | undefined;
 }

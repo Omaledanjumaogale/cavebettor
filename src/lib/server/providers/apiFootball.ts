@@ -96,7 +96,7 @@ export interface ApiFootballEnvelope<T> {
 }
 
 function apiKey(): string {
-  return privateEnv.API_FOOTBALL_KEY || process.env.API_FOOTBALL_KEY || '';
+  return env.API_FOOTBALL_KEY || process.env.API_FOOTBALL_KEY || '';
 }
 
 export function apiFootballConfigured(): boolean {

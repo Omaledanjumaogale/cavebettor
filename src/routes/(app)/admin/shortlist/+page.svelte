@@ -26,7 +26,7 @@
       min: String(min),
       q
     });
-    goto(`?${params.toString()}`, { replaceState: true, keepFocus: true, reset: false });
+    goto(`?${params.toString()}`, { replaceState: true, reset: false });
   }
 
   const tierChip = (value: string) =>
