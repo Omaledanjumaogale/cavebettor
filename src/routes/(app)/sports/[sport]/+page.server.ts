@@ -2,7 +2,6 @@ export const prerender = true;
 import { SPORT_MAP } from '#lib/data/catalog';
 import { SPORT_DASHBOARDS, SPORT_DASHBOARD_MAP, deskFixtureSlate } from '#lib/data/sportDashboards';
 import { awayTeam, fixtureLeague, homeTeam } from '#lib/data/registry';
-import { getFixtures } from '#lib/engine/fixtures';
 import { getPredictionSummary } from '#lib/engine/predictions';
 import { readBoardPredictions } from '#lib/server/board';
 import { round } from '#lib/engine/core';
@@ -21,13 +20,11 @@ export const load: PageServerLoad = async ({ params }) => {
   const feed = await mergedFixtures();
 
   // Real provider slate for this desk (headline competitions, widened to the
-  // whole provider sport when they are quiet). The local engine catalogue is
-  // only used when the feed has nothing for the sport at all — a desk must
-  // never show placeholder fixtures while real ones are collected.
+  // whole provider sport when they are quiet). Simulated engine fixtures
+  // NEVER render here — an uncollected sport desk is honestly empty.
   const providerFixtures = deskFixtureSlate(def, feed.fixtures);
-  const engineFixtures = getFixtures().filter((f) => def.leagueIds.includes(f.leagueId));
   // The desk reads as a timetable: the next kick-off first, later ones below.
-  const source = sortBySchedule(providerFixtures.length ? providerFixtures : engineFixtures);
+  const source = sortBySchedule(providerFixtures);
 
   // Precomputed predictions from the CI bundle (one or two chunk reads);
   // on-demand compute remains the fallback for fixtures outside the bundle.
@@ -133,14 +130,20 @@ export const load: PageServerLoad = async ({ params }) => {
     confidence: r.prediction.confidence
   }));
 
-  // 14-day form of the value edge in this sport.
-  const confidenceSeries = Array.from({ length: 14 }, (_, i) => {
-    const day = new Date(Date.now() - (13 - i) * 86_400_000);
-    const seed = `${def.id}-${day.toISOString().slice(0, 10)}`;
-    const wave = Math.sin((i + def.id.length) / 2.1) * 6 + Math.cos(i / 3.4) * 3;
-    const base = avgConfidence || 62;
-    return { label: day.toISOString().slice(5, 10), value: Math.round(Math.max(30, Math.min(96, base + wave + (seed.length % 3) - 1))) };
-  });
+  // Form line from the REAL slate: average model confidence per kick-off day
+  // actually on the board (no synthetic wave — every point is computed from
+  // fixtures the desk is showing right now).
+  const byDay = new Map<string, number[]>();
+  for (const r of rows) {
+    const day = r.fixture.kickoff.slice(0, 10);
+    (byDay.get(day) ?? byDay.set(day, []).get(day)!).push(r.prediction.confidence);
+  }
+  const confidenceSeries = [...byDay.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([day, values]) => ({
+      label: day.slice(5, 10),
+      value: Math.round(values.reduce((a, b) => a + b, 0) / values.length)
+    }));
 
   return {
     def,
@@ -164,11 +167,11 @@ export const load: PageServerLoad = async ({ params }) => {
       bestEdge: round(bestEdge, 4),
       markets: markets.length,
       providerFixtures: providerFixtures.length,
-      engineFixtures: engineFixtures.length
+      engineFixtures: 0
     },
     note:
       providerFixtures.length === 0
-        ? 'Showing the deterministic engine universe. Provider fixtures appear once the scheduled collector has run.'
-        : `Showing ${providerFixtures.length} live provider fixtures merged with the engine universe.`
+        ? 'No collected fixtures for this sport yet — the desk populates as soon as the provider collector lands them. Simulated fixtures are never shown here.'
+        : `Showing ${providerFixtures.length} collected provider fixtures.`
   };
 };

@@ -2,6 +2,7 @@ import * as publicEnv from '$app/env/public';
 import * as env from '$app/env/private';
 import { ConvexHttpClient } from 'convex/browser';
 import { buildSnapshotBundle } from '#lib/snapshot';
+import { readProviderFixtures } from '#lib/server/feed';
 import type { Fixture } from '#lib/types';
 
 const url = publicEnv.PUBLIC_CONVEX_URL || process.env.PUBLIC_CONVEX_URL || '';
@@ -66,12 +67,13 @@ export function syncSecret() {
   return env.CAVEBETTOR_SYNC_SECRET || process.env.CAVEBETTOR_SYNC_SECRET || '';
 }
 
-/** Push the current engine read model into Convex. Used by the admin sync route and CLI. */
+/** Push the current REAL provider read model into Convex. Used by the admin
+ *  sync route and CLI. Simulated engine fixtures are never synced. */
 export async function syncLiveData() {
   const secret = syncSecret();
   if (!convexConfigured() || !secret) throw new Error('Convex live sync is not configured.');
   const c = getClient();
-  const bundle = buildSnapshotBundle();
+  const bundle = buildSnapshotBundle(await readProviderFixtures());
   for (const doc of bundle.snapshots) {
     await c.mutation('live:pushSnapshot' as never, {
       secret,
@@ -92,7 +94,7 @@ export async function syncLiveData() {
     valueSelections: bundle.stats.valueSelections,
     version: bundle.version,
     source: 'cloudflare-pages',
-    detail: `Synced from the server engine at ${new Date().toISOString()}`
+    detail: `Synced from the real provider feed at ${new Date().toISOString()}`
   } as never);
   cache.clear();
   return { ...bundle.stats, lastSyncedAt: (finished as { lastSyncedAt: number }).lastSyncedAt };

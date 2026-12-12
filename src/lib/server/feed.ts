@@ -5,7 +5,9 @@ import { normaliseProviderFixtures } from '#lib/server/providers/normalise';
 import { LEAGUE_MAP, TEAM_MAP } from '#lib/data/catalog';
 import { registerLeague, registerTeam } from '#lib/data/registry';
 import type { League, Team } from '#lib/types';
-import { getFixtures } from '#lib/engine/fixtures';
+// NOTE: no engine fixture import here. The simulated engine slate is admin-
+// only test data and must never reach a user-facing universe (see
+// mergedFixtures).
 import { sortBySchedule } from '#lib/schedule';
 import { getPrediction } from '#lib/engine/predictions';
 import { settleSelection, type GradedPick } from '#lib/engine/settlement';
@@ -505,33 +507,29 @@ export async function wireCounts(): Promise<{ fixtures: number; live: number; up
 }
 
 /**
- * Merged fixture universe: real provider fixtures first, engine fixtures kept
- * only where the provider has nothing (never to pad the live board).
+ * The fixture universe every surface renders: REAL provider fixtures only.
+ *
+ * The local engine slate is test data. It used to backfill empty provider
+ * windows (and uncovered sports), which put simulated matches, scores and
+ * predictions in front of users whenever collection lagged. That fallback
+ * is gone for good: when the provider feed is empty the board is honestly
+ * empty until the next collection, and the engine slate renders only in
+ * the admin console (`/admin/simulated`).
  */
 export async function mergedFixtures(): Promise<{
   fixtures: Fixture[];
   providerCount: number;
-  source: 'provider' | 'engine';
+  source: 'provider';
 }> {
   const provider = await readProviderFixtures();
-  // Live collected data replaces the engine entirely. Mixing the two left
-  // placeholder fixtures sitting next to real ones on every page.
-  if (!provider.length) return { fixtures: getFixtures(), providerCount: 0, source: 'engine' };
-
-  // Sports the provider does not cover at all (tennis has no API-Sports
-  // host here) fall back to the catalogue — upcoming fixtures only, never a
-  // simulated live score or a fake result.
-  const covered = new Set(provider.map((fixture) => fixture.sport));
-  const uncovered = getFixtures().filter((fixture) => !covered.has(fixture.sport) && fixture.status === 'scheduled');
-  const fixtures = [...provider, ...uncovered].sort((a, b) => +new Date(a.kickoff) - +new Date(b.kickoff));
+  const fixtures = [...provider].sort((a, b) => +new Date(a.kickoff) - +new Date(b.kickoff));
   return { fixtures, providerCount: provider.length, source: 'provider' };
 }
 
-/** Live-now bundle used by the live centre. */
+/** Live-now bundle used by the live centre. Real provider fixtures only —
+ *  an empty live centre beats a simulated one, every time. */
 export async function liveFeed(): Promise<Fixture[]> {
-  const provider = await readProviderFixtures();
-  // Real fixtures only: a live centre must never carry a placeholder match.
-  const source = provider.length ? provider : getFixtures();
+  const source = await readProviderFixtures();
   // The live centre is a timetable, not a leaderboard: matches read in the
   // order they kicked off, so the list does not reshuffle when a clock moves.
   return sortBySchedule(source.filter((f) => f.status === 'live' || f.status === 'halftime'));
@@ -540,12 +538,14 @@ export async function liveFeed(): Promise<Fixture[]> {
 /**
  * The fixture universe a page should render.
  *
- * Priority: R2 provider feed (real schedules) → Convex snapshot → local
- * engine. Every branch is free: no provider request is made here.
+ * Priority: R2 provider feed (real schedules) → Convex snapshot (built from
+ * the same real feed). There is deliberately NO engine fallback: simulated
+ * test data never renders on a user surface. An empty result means the
+ * collector has not landed yet — the page shows its empty state.
  */
 export async function pageFixtureUniverse(): Promise<{
   fixtures: Fixture[];
-  source: 'provider' | 'convex' | 'engine';
+  source: 'provider' | 'convex';
 }> {
   const feed = await mergedFixtures();
   if (feed.providerCount > 0) return { fixtures: feed.fixtures, source: 'provider' };
@@ -554,7 +554,7 @@ export async function pageFixtureUniverse(): Promise<{
   const snap = await liveFixtures();
   if (snap?.length) return { fixtures: snap, source: 'convex' };
 
-  return { fixtures: getFixtures(), source: 'engine' };
+  return { fixtures: [], source: 'provider' };
 }
 
 /* ── background revalidation ─────────────────────────────────────────────── */

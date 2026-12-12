@@ -36,7 +36,8 @@ export const load: PageServerLoad = async ({ params }) => {
   } else {
     const universe = await pageFixtureUniverse();
     const found = universe.fixtures.find((f) => f.id === params.id) ?? getFixture(params.id);
-    if (!found) {
+    // Simulated engine fixtures are admin-only test data — never a user page.
+    if (!found || found.source === 'engine') {
       // Results leave the board 24 hours after full time; the settled markets
       // stay in the retraining archive, not on a page.
       throw error(404, 'This fixture has left the board. Results are archived 24 hours after full time and used to retrain the models.');

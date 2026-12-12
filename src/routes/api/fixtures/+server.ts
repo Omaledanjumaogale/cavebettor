@@ -1,5 +1,5 @@
 import { json } from '@sveltejs/kit';
-import { getFixtures } from '#lib/engine/fixtures';
+// (No engine import: simulated fixtures are admin-only test data.)
 import { getPrediction, getPredictionSummary } from '#lib/engine/predictions';
 import { fixtureLeague, homeTeam, awayTeam } from '#lib/data/registry';
 import { mergedFixtures } from '#lib/server/feed';
@@ -48,9 +48,12 @@ export const GET: RequestHandler = async ({ url }) => {
   const q = (p.get('q') ?? '').toLowerCase();
   const limit = Math.min(500, Math.max(1, Number(p.get('limit') ?? 100) || 100));
 
+  // Real provider fixtures ONLY. The simulated engine slate must never be
+  // served here — peer apps (PulseOdds/PuntersEdge) consume this feed as
+  // ground truth. An empty provider window returns an honest empty board.
   const wire = await mergedFixtures().catch(() => null);
-  const source = wire && wire.providerCount > 0 ? 'provider' : 'engine';
-  const universe = wire && wire.providerCount > 0 ? wire.fixtures : getFixtures();
+  const source = 'provider';
+  const universe = wire?.fixtures ?? [];
 
   const filtered = universe.filter((f) => {
     if (sport && sport !== 'all' && f.sport !== sport) return false;

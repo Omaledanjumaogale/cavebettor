@@ -53,8 +53,6 @@ const STATIC_APP_PAGES = new Set([
   "/odds",
   "/models",
   "/scrapers",
-  "/analytics",
-  "/paper",
   "/workspace",
   "/sports",
   "/betslip",
@@ -80,6 +78,24 @@ export const handle: Handle = async ({ event, resolve }) => {
   const dataAsset = path.endsWith("/__data.json");
   event.locals.user = sessionFromCookies(event.cookies);
   event.locals.subscription = null;
+
+  // Bind the Cloudflare R2 bucket (bulk data plane) FIRST, before anything
+  // reads the cache (feed revalidation below included). Pre-rendered routes
+  // expose no platform bindings — the adapter throws for any platform.env
+  // access there, so it is guarded. The cache layer also resolves the
+  // binding from `cloudflare:workers` env as a fallback.
+  try {
+    const platform = (
+      event as unknown as { platform?: { env?: Record<string, unknown> } }
+    ).platform;
+    const env = platform?.env;
+    if (env) {
+      const bucket = env.CAVEBETTOR_DATA ?? env.DATA ?? env.R2_BUCKET;
+      if (bucket) registerCacheEnv({ R2: bucket as never });
+    }
+  } catch {
+    /* pre-rendered route — no Cloudflare bindings available */
+  }
 
   // Feed freshness. The provider window is refreshed after the response, on
   // `waitUntil`, at most once per floor and only while the daily budget ledger
@@ -177,22 +193,6 @@ export const handle: Handle = async ({ event, resolve }) => {
         /* device registry unavailable (e.g. local pre-render) — allow the request */
       }
     }
-  }
-
-  // Bind the Cloudflare R2 bucket (bulk data plane) for this request when
-  // running on Workers/Pages. Pre-rendered routes expose no platform bindings —
-  // the adapter throws for any platform.env access there, so it is guarded.
-  try {
-    const platform = (
-      event as unknown as { platform?: { env?: Record<string, unknown> } }
-    ).platform;
-    const env = platform?.env;
-    if (env) {
-      const bucket = env.CAVEBETTOR_DATA ?? env.DATA ?? env.R2_BUCKET;
-      if (bucket) registerCacheEnv({ R2: bucket as never });
-    }
-  } catch {
-    /* pre-rendered route — no Cloudflare bindings available */
   }
 
   // ── Response cache for the data-heavy boards ──────────────────────────

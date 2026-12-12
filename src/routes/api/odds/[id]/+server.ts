@@ -8,7 +8,7 @@ export const prerender = false;
 
 export const GET: RequestHandler = ({ params }) => {
   const fixture = getFixture(params.id);
-  if (!fixture) throw error(404, 'Fixture not found');
+  if (!fixture || fixture.source === 'engine') throw error(404, 'Fixture not found');
   const prediction = getPrediction(fixture);
   return json({
     fixtureId: fixture.id,

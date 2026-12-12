@@ -6,6 +6,10 @@
   import NavigationBanner from '#lib/components/banners/NavigationBanner.svelte';
   import StorySequence from '#lib/components/storytelling/StorySequence.svelte';
   import { navigationBanners } from '#lib/config/navigation-banners';
+
+  // Resolve banners by id, never by positional index — removing one entry
+  // must not silently re-point (or crash) the marketing sections.
+  const bannerById = (id: string) => navigationBanners.find((b) => b.id === id) ?? navigationBanners[0];
   import { BOOKMAKERS, LEAGUES, MODELS, SPORTS, SUBSCRIPTION_PLANS } from '#lib/data/catalog';
   import { SPORT_PROFILES } from '#lib/data/sportProfiles';
 
@@ -255,7 +259,7 @@
 
 <!-- ── Navigation banner ──────────────────────────────────────────────── -->
 <section class="mx-auto max-w-[1200px] px-4 sm:px-6">
-  <NavigationBanner banner={navigationBanners[0]} />
+  <NavigationBanner banner={bannerById('banner-model-lab')} />
 </section>
 
 <!-- ── Story sequence ─────────────────────────────────────────────────── -->
@@ -289,11 +293,11 @@
 </section>
 
 <section class="mx-auto max-w-[1200px] px-4 pb-14 sm:px-6">
-  <NavigationBanner banner={navigationBanners[3]} />
+  <NavigationBanner banner={bannerById('banner-sport-languages')} />
 </section>
 
 <section class="mx-auto max-w-[1200px] px-4 pb-14 sm:px-6">
-  <NavigationBanner banner={navigationBanners[1]} />
+  <NavigationBanner banner={bannerById('banner-live-desk')} />
 </section>
 
 <!-- ── Pricing teaser ─────────────────────────────────────────────────── -->
@@ -306,7 +310,7 @@
         ₦{plan.priceNgn.toLocaleString('en-NG')} a month for the whole workspace — or ₦1,000 a week
       </h2>
       <p class="mt-2.5 text-[12.5px] leading-relaxed text-fog">
-        Every model, every market, every league and the full paper ledger. Charges are debited from the wallet in your
+        Every model, every market and every league. Charges are debited from the wallet in your
         E-WIN central account; no card details here, no deposits, no bet placement — CaveBettor is research tooling, not
         a bookmaker.
       </p>
@@ -319,10 +323,6 @@
       </p>
     </div>
   </div>
-</section>
-
-<section class="mx-auto max-w-[1200px] px-4 pb-16 sm:px-6">
-  <NavigationBanner banner={navigationBanners[2]} />
 </section>
 
 <!-- ── Ecosystem footer ────────────────────────────────────────────────── -->

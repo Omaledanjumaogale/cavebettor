@@ -89,8 +89,7 @@
     {
       label: 'My workspace',
       items: [
-        { href: '/betslip', label: 'Betslip builder', icon: Ticket, badge: '' },
-        { href: '/paper', label: 'Paper desk', icon: WalletCards, badge: '' }
+        { href: '/betslip', label: 'Betslip builder', icon: Ticket, badge: '' }
       ]
     },
     {
@@ -129,7 +128,6 @@
     {
       label: 'Research',
       items: [
-        { href: '/analytics', label: 'Performance', icon: ChartNoAxesCombined, badge: '' },
         { href: '/workspace', label: 'Research notes', icon: NotebookPen, badge: '' }
       ]
     },
@@ -222,7 +220,7 @@
           { href: '/admin', label: 'Console', icon: ShieldCheck },
           { href: '/models', label: 'Models', icon: BrainCircuit },
           { href: '/scrapers', label: 'Pipeline', icon: Database },
-          { href: '/analytics', label: 'Stats', icon: ChartNoAxesCombined }
+          { href: '/admin/analytics', label: 'Stats', icon: ChartNoAxesCombined }
         ]
       : [
           { href: '/dashboard', label: 'Home', icon: LayoutDashboard },

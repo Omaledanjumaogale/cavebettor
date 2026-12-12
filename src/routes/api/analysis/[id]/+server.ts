@@ -19,7 +19,7 @@ export const GET: RequestHandler = async ({ params }) => {
     const wire = await mergedFixtures();
     fixture = wire.fixtures.find((row) => row.id === params.id);
   }
-  if (!fixture) throw error(404, 'Fixture not found');
+  if (!fixture || fixture.source === 'engine') throw error(404, 'Fixture not found');
   try {
     const analysis = await generateAnalysis(fixture, getPrediction(fixture));
     return json(analysis);

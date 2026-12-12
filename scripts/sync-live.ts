@@ -25,7 +25,21 @@ if (!url || !secret) {
 }
 
 const client = new ConvexHttpClient(url);
-const bundle = buildSnapshotBundle();
+// Real provider universe from the seeded R2 snapshot (.build-cache), expanded
+// inline — importing the server feed module would drag in $env virtuals that
+// plain tsx cannot resolve. Simulated engine fixtures are never synced.
+const feedPath = path.resolve('.build-cache/cavebettor/feed/fixtures.json');
+const envelope = JSON.parse(fs.readFileSync(feedPath, 'utf8'));
+const compact = envelope.value;
+const fixtures = (compact.fixtures ?? [])
+  .map((f: any) => ({
+    ...f,
+    homeTeam: compact.teams?.[f.homeId],
+    awayTeam: compact.teams?.[f.awayId],
+    league: compact.leagues?.[f.leagueId]
+  }))
+  .filter((f: any) => f.homeTeam?.name && f.awayTeam?.name);
+const bundle = buildSnapshotBundle(fixtures);
 const started = Date.now();
 
 for (const doc of bundle.snapshots) {

@@ -1,5 +1,7 @@
-import { DATA_SOURCES, LEAGUE_MAP, TEAM_MAP } from '#lib/data/catalog';
-import { getFixtures } from '#lib/engine/fixtures';
+import { DATA_SOURCES } from '#lib/data/catalog';
+import { awayTeam, fixtureLeague, homeTeam } from '#lib/data/registry';
+import { getPrediction } from '#lib/engine/predictions';
+import { readProviderFixtures } from '#lib/server/feed';
 import type { DataSource } from '#lib/types';
 
 export interface ScrapedRecord {
@@ -31,28 +33,41 @@ export interface ScrapeResult {
 
 const UA = process.env.SCRAPER_USER_AGENT || 'CaveBettorBot/1.0 (+https://cavebettor.example/contact)';
 
-function sampleRecords(source: DataSource, limit = 5): ScrapedRecord[] {
-  const fixtures = getFixtures()
+/**
+ * Sample records are shaped from REAL provider fixtures (never the simulated
+ * engine slate) with the model's fair prices for those fixtures. When the
+ * provider window is empty the sample set is honestly empty.
+ */
+async function sampleRecords(source: DataSource, limit = 5): Promise<ScrapedRecord[]> {
+  const fixtures = (await readProviderFixtures().catch(() => []))
     .filter((f) => source.sport === 'multi' || f.sport === source.sport)
     .slice(0, limit);
   return fixtures.map((f) => {
-    const home = TEAM_MAP[f.homeId];
-    const away = TEAM_MAP[f.awayId];
-    const league = LEAGUE_MAP[f.leagueId];
-    const seed = f.id.length + f.homeId.length;
+    const fair = (p?: number) => (p && p > 0 ? Number((1 / p).toFixed(2)) : undefined);
+    let prices: ScrapedRecord['prices'] = undefined;
+    try {
+      const prediction = getPrediction(f);
+      const core = prediction.markets.find((m) => m.id === '1x2' || m.id === 'ml');
+      if (core) {
+        const home = fair(core.outcomes[0]?.modelProbability);
+        const away = fair(core.outcomes[core.outcomes.length - 1]?.modelProbability);
+        const draw = core.outcomes.length === 3 ? fair(core.outcomes[1]?.modelProbability) : undefined;
+        if (home && away) {
+          prices = { home, away, ...(draw ? { draw } : {}) };
+        }
+      }
+    } catch {
+      /* keep prices empty rather than inventing them */
+    }
     return {
       sourceId: source.id,
       sport: f.sport,
-      league: league.name,
-      homeTeam: home.name,
-      awayTeam: away.name,
+      league: fixtureLeague(f).name,
+      homeTeam: homeTeam(f).name,
+      awayTeam: awayTeam(f).name,
       kickoff: f.kickoff,
       status: f.status,
-      prices: {
-        home: Number((1.7 + (seed % 9) / 10).toFixed(2)),
-        draw: f.sport === 'football' || f.sport === 'icehockey' ? Number((3.1 + (seed % 6) / 10).toFixed(2)) : undefined,
-        away: Number((2.2 + (seed % 11) / 10).toFixed(2))
-      },
+      prices,
       fetchedAt: new Date().toISOString()
     };
   });
@@ -106,8 +121,8 @@ export async function runScrape(sourceId: string, options: { mode?: 'fixture' | 
   };
 
   if (source.kind === 'internal') {
-    const samples = sampleRecords(source, options.limit ?? 5);
-    return { ...base, status: 'succeeded', durationMs: Date.now() - started, records: samples.length, rejected: 0, samples, warnings: ['Internal engine data — no network collection.'], message: 'Read from the in-app feature store.' };
+    const samples = await sampleRecords(source, options.limit ?? 5);
+    return { ...base, status: 'succeeded', durationMs: Date.now() - started, records: samples.length, rejected: 0, samples, warnings: ['Internal source — samples read from the collected provider feed; no network collection.'], message: 'Read from the provider feed store.' };
   }
 
   if (source.kind === 'api' && source.requiresKey) {
@@ -124,7 +139,7 @@ export async function runScrape(sourceId: string, options: { mode?: 'fixture' | 
   }
 
   if (mode === 'fixture') {
-    const samples = sampleRecords(source, options.limit ?? 5);
+    const samples = await sampleRecords(source, options.limit ?? 5);
     return {
       ...base,
       status: 'succeeded',
@@ -133,7 +148,7 @@ export async function runScrape(sourceId: string, options: { mode?: 'fixture' | 
       rejected: 1,
       samples,
       warnings: [
-        'Fixture mode: normalised sample rows from the local feature store. No external site was contacted.',
+        'Fixture mode: normalised sample rows shaped from the collected provider feed. No external site was contacted.',
         source.kind === 'repo' ? 'Repository adapters run as scheduled Python/Node workers in production; this endpoint reports the harmonised shape.' : ''
       ].filter(Boolean),
       message: `Fixture-mode collection validated for ${source.name}.`

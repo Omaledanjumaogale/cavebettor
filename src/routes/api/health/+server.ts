@@ -1,7 +1,7 @@
 import { json } from '@sveltejs/kit';
 import * as env from '$app/env/private';
 import * as publicEnv from '$app/env/public';
-import { getFixtures } from '#lib/engine/fixtures';
+// (No engine import: health reports collected coverage only.)
 import { DATA_SOURCES, MODELS } from '#lib/data/catalog';
 import { convexConfigured, liveSyncStatus, readSnapshot } from '#lib/server/live';
 import { feedMeta, mergedFixtures } from '#lib/server/feed';
@@ -14,7 +14,10 @@ export const prerender = false;
 
 export const GET: RequestHandler = async () => {
   const [snap, wire, meta] = await Promise.all([readSnapshot<Fixture[]>('fixtures'), mergedFixtures(), feedMeta()]);
-  const fixtures = wire.providerCount > 0 ? wire.fixtures : (snap ?? getFixtures());
+  // Health reports the REAL provider universe only. Simulated engine counts
+  // must never masquerade as live coverage (the Convex snapshot is built
+  // from this same real feed, so it is used only when it holds real rows).
+  const fixtures = wire.fixtures.length ? wire.fixtures : (snap?.filter((f) => f.source !== 'engine') ?? []);
   const sync: any = await liveSyncStatus();
   const llmProvider = gurubotConfigured()
     ? 'gurubot'
@@ -29,7 +32,7 @@ export const GET: RequestHandler = async () => {
     version: ECOSYSTEM.version,
     time: new Date().toISOString(),
     engine: 'CaveBettor Ensemble v7.3',
-    source: wire.providerCount > 0 ? 'api-sports' : snap ? 'convex-live' : 'local-engine',
+    source: wire.providerCount > 0 ? 'api-sports' : snap?.some((f) => f.source !== 'engine') ? 'convex-live' : 'provider-empty',
     fixtures: fixtures.length,
     live: fixtures.filter((f) => f.status === 'live' || f.status === 'halftime').length,
     providerFixtures: wire.providerCount,

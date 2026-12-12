@@ -1,19 +1,7 @@
 import { DATA_SOURCES, MODELS, TEAM_MAP, LEAGUE_MAP } from '#lib/data/catalog';
-import { getFixtures } from '#lib/engine/fixtures';
 import { getPrediction } from '#lib/engine/predictions';
-import {
-  getAnalytics,
-  getBankroll,
-  getDailyBrief,
-  getMetrics,
-  getModelPerformance,
-  getOddsMovers,
-  getPaperBets,
-  getScrapeJobs,
-  getTopValueBets,
-  getTrainingRuns
-} from '#lib/engine/analytics';
-import type { Prediction } from '#lib/types';
+import { getModelPerformance, getTopValueBets, getTrainingRuns } from '#lib/engine/analytics';
+import type { Fixture, Prediction } from '#lib/types';
 
 export interface SnapshotDoc {
   key: string;
@@ -65,9 +53,15 @@ export function cardOf(prediction: Prediction): PredictionCard {
   };
 }
 
-/** Build every read-model document from the authoritative local engine. */
-export function buildSnapshotBundle(): SnapshotBundle {
-  const fixtures = getFixtures();
+/**
+ * Build every read-model document from the REAL provider universe passed in.
+ * The simulated engine slate is never synced: Convex snapshots are read
+ * back as board data, so they must only ever contain collected fixtures.
+ * (Engine-derived analytics docs — paper ledger, bankroll curve, daily
+ * brief, movers — are no longer synced at all; they live in the admin
+ * console only.)
+ */
+export function buildSnapshotBundle(fixtures: Fixture[]): SnapshotBundle {
   const predictions = fixtures.map((fixture) => ({ fixture, prediction: getPrediction(fixture) }));
   const predictionMap = new Map(predictions.map((row) => [row.fixture.id, row.prediction]));
   const cards: Record<string, PredictionCard> = {};
@@ -83,19 +77,6 @@ export function buildSnapshotBundle(): SnapshotBundle {
     fixtureLabel: `${TEAM_MAP[bet.fixture.homeId]?.name} vs ${TEAM_MAP[bet.fixture.awayId]?.name}`,
     leagueLabel: LEAGUE_MAP[bet.fixture.leagueId]?.shortName,
     sport: bet.fixture.sport
-  }));
-  const brief = getDailyBrief();
-  const movers = getOddsMovers().map((m) => ({
-    fixtureId: m.fixture.id,
-    kickoff: m.fixture.kickoff,
-    status: m.fixture.status,
-    leagueId: m.fixture.leagueId,
-    homeId: m.fixture.homeId,
-    awayId: m.fixture.awayId,
-    selection: m.selection,
-    odds: m.odds,
-    drift: m.drift,
-    edge: m.edge
   }));
   const runs = getTrainingRuns();
   const performance = getModelPerformance();
@@ -117,13 +98,9 @@ export function buildSnapshotBundle(): SnapshotBundle {
           valueBets: board.length,
           avgConfidence: Math.round(active.reduce((a, r) => a + r.prediction.confidence, 0) / Math.max(1, active.length))
         },
-        metrics: getMetrics(),
-        curve: getBankroll().filter((_, i) => i % 2 === 0),
         live: topCards.filter((r) => live.some((f) => f.id === r.fixture.id)),
         upcoming: upcoming.map((f) => ({ fixture: f, prediction: cards[f.id] })),
-        valueBets: board.slice(0, 6),
-        brief: { ...brief, live: undefined, upcoming: undefined, value: undefined },
-        movers
+        valueBets: board.slice(0, 6)
       }),
       counts: { board: board.length }
     },
@@ -154,21 +131,8 @@ export function buildSnapshotBundle(): SnapshotBundle {
     },
     {
       key: 'sources',
-      payload: JSON.stringify({ sources: DATA_SOURCES, jobs: getScrapeJobs() }),
-      counts: { sources: DATA_SOURCES.length, jobs: getScrapeJobs().length }
-    },
-    {
-      key: 'analytics',
-      payload: JSON.stringify({
-        analytics: getAnalytics(),
-        curve: getBankroll(),
-        metrics: getMetrics(),
-        bets: getPaperBets()
-      })
-    },
-    {
-      key: 'paper',
-      payload: JSON.stringify({ bets: getPaperBets(), metrics: getMetrics(), curve: getBankroll() })
+      payload: JSON.stringify({ sources: DATA_SOURCES, jobs: [] }),
+      counts: { sources: DATA_SOURCES.length, jobs: 0 }
     },
     {
       key: 'live',

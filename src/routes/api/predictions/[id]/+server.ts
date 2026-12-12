@@ -32,7 +32,7 @@ export const GET: RequestHandler = async ({ params }) => {
       );
     }
     const fixture = getFixture(params.id) ?? (await pageFixtureUniverse().catch(() => null))?.fixtures.find((f) => f.id === params.id) ?? null;
-    if (!fixture) throw error(404, `Fixture ${params.id} not found`);
+    if (!fixture || fixture.source === 'engine') throw error(404, `Fixture ${params.id} not found`);
     return json(
       {
         fixture,

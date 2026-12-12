@@ -1,19 +1,16 @@
 export const prerender = true;
 import { SPORT_DASHBOARDS, deskFixtureSlate } from '#lib/data/sportDashboards';
 import { mergedFixtures } from '#lib/server/feed';
-import { getFixtures } from '#lib/engine/fixtures';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async () => {
   const feed = await mergedFixtures();
-  const engine = getFixtures();
 
   const desks = SPORT_DASHBOARDS.map((def) => {
-    // Real provider slate per desk; the engine catalogue only ever fills in
-    // when the feed has nothing for the sport (never placeholders over real).
-    const provider = deskFixtureSlate(def, feed.fixtures);
-    const local = engine.filter((f) => def.leagueIds.includes(f.leagueId));
-    const universe = provider.length ? provider : local;
+    // Real provider slate per desk ONLY. Simulated engine fixtures never
+    // fill a desk: a sport with no collected fixtures shows zero, honestly.
+    const universe = deskFixtureSlate(def, feed.fixtures);
+    const provider = universe;
     const live = universe.filter((f) => f.status === 'live' || f.status === 'halftime').length;
     return {
       id: def.id,

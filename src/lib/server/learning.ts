@@ -11,7 +11,7 @@
  * nudged up. More settled matches means a better table, which means better
  * selections — the loop improves with every completed game.
  */
-import { getFixtures } from '#lib/engine/fixtures';
+// (No engine fixture import: simulated results are never training data.)
 import { getPrediction } from '#lib/engine/predictions';
 import { setLearnedCalibration } from '#lib/engine/scoring';
 import { settleSelection, type GradedPick } from '#lib/engine/settlement';
@@ -90,11 +90,11 @@ export async function refreshLearning(force = false): Promise<LearningReport> {
     readProviderFixtures().catch(() => [] as Fixture[]),
     readSettlements().catch(() => [] as SettlementRecord[])
   ]);
-  // In-window results first (re-priced with the freshest state), then the
-  // archive so purging a match from the board never removes training data.
+  // In-window REAL results first (re-priced with the freshest state), then
+  // the settlement archive so purging a match from the board never removes
+  // training data. Simulated engine results are never training data.
   const finished = [
     ...provider.filter((f) => f.status === 'finished'),
-    ...getFixtures().filter((f) => f.status === 'finished'),
     ...archived.map(fixtureFromSettlement)
   ]
     .filter((f, i, arr) => arr.findIndex((x) => x.id === f.id) === i)

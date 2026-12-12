@@ -1,7 +1,7 @@
 import { json } from '@sveltejs/kit';
 import { MODELS } from '#lib/data/catalog';
-import { getFixtures } from '#lib/engine/fixtures';
 import { getPrediction } from '#lib/engine/predictions';
+import { mergedFixtures } from '#lib/server/feed';
 import type { RequestHandler } from './$types';
 
 export const prerender = false;
@@ -11,10 +11,13 @@ export const prerender = false;
  * board's own thresholds and the model registry behind them.
  *
  * The pipeline control room links its internal engine row here, so this has to
- * answer with the same engine the fixture pages price.
+ * answer with the same engine the fixture pages price. Coverage counts come
+ * from the collected provider feed, not the simulated catalogue.
  */
-export const GET: RequestHandler = () => {
-  const fixtures = getFixtures();
+export const GET: RequestHandler = async () => {
+  // Coverage describes the REAL collected universe this board prices —
+  // never the simulated engine slate (admin-only test data).
+  const { fixtures } = await mergedFixtures().catch(() => ({ fixtures: [] }));
   const cards = fixtures.map((fixture) => getPrediction(fixture));
   const selections = cards.reduce((sum, card) => sum + card.recommendations.length, 0);
   const markets = cards.reduce((sum, card) => sum + card.markets.length, 0);

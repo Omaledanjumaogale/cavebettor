@@ -24,7 +24,8 @@ const STATIC_PAGES = [
   { path: '/sports/football', file: 'sports/football.html' },
   { path: '/models', file: 'models.html' },
   { path: '/scrapers', file: 'scrapers.html' },
-  { path: '/analytics', file: 'analytics.html' },
+  // /analytics was relocated to /admin/analytics (simulated paper-ledger
+  // content is admin-only now) — it is a dynamic Worker route, not static.
   { path: '/workspace', file: 'workspace.html' }
 ];
 

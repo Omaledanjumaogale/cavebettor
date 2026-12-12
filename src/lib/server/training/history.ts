@@ -1,5 +1,5 @@
 import { readCache, writeCacheIfChanged } from '#lib/server/cache';
-import { getFixtures } from '#lib/engine/fixtures';
+import { readProviderFixtures } from '#lib/server/feed';
 import { getPrediction } from '#lib/engine/predictions';
 import type { Fixture } from '#lib/types';
 
@@ -38,10 +38,15 @@ function actualFromScore(fixture: Fixture): { home: number; draw: number; away: 
   return { home: 0, draw: 0, away: 1 };
 }
 
-/** Build the retained set from fixtures the engine already knows about. */
-export function collectRetainedResults(): RetainedResult[] {
+/**
+ * Build the retained set from REAL finished provider fixtures passed in.
+ * Simulated engine results were previously retained here and fed the
+ * retraining loop as if they were market outcomes — that training-data
+ * poisoning is removed: only collected, settled fixtures are retained.
+ */
+export function collectRetainedResults(allFixtures: Fixture[]): RetainedResult[] {
   const out: RetainedResult[] = [];
-  for (const fixture of getFixtures()) {
+  for (const fixture of allFixtures) {
     if (fixture.status !== 'finished') continue;
     const prediction = getPrediction(fixture);
     const core = prediction.markets.find((m) => m.id === '1x2' || m.id === 'ml');
@@ -75,8 +80,8 @@ export function collectRetainedResults(): RetainedResult[] {
 
 /** Persist the retained set. Only writes when the content actually changed. */
 export async function archiveRetainedResults(): Promise<{ rows: number; changed: boolean }> {
-  const rows = collectRetainedResults();
-  const { changed } = await writeCacheIfChanged(HISTORY_KEY, rows, 24 * 3600_000, 'internal-engine');
+  const rows = collectRetainedResults(await readProviderFixtures().catch(() => []));
+  const { changed } = await writeCacheIfChanged(HISTORY_KEY, rows, 24 * 3600_000, 'provider-history');
   return { rows: rows.length, changed };
 }
 
@@ -84,7 +89,7 @@ export async function archiveRetainedResults(): Promise<{ rows: number; changed:
 export async function readRetainedResults(): Promise<RetainedResult[]> {
   const cached = await readCache<RetainedResult[]>(HISTORY_KEY, true);
   if (cached?.value?.length) return cached.value;
-  const fallback = collectRetainedResults();
-  if (fallback.length) await writeCacheIfChanged(HISTORY_KEY, fallback, 24 * 3600_000, 'internal-engine');
+  const fallback = collectRetainedResults(await readProviderFixtures().catch(() => []));
+  if (fallback.length) await writeCacheIfChanged(HISTORY_KEY, fallback, 24 * 3600_000, 'provider-history');
   return fallback;
 }

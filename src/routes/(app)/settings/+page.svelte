@@ -547,7 +547,7 @@
         </div>
         <div class="panel border-rose/20 p-4">
           <SectionHeader title="Responsible play" description="Hard limits on the paper desk" eyebrow="Guardrails" />
-          <p class="text-[10.5px] leading-relaxed text-fog">The paper desk is a research ledger: it starts from a fixed ₦1,250,000 and never touches real money. Position size, minimum edge and the closing-line policy are set by the engine and published on <a href="/paper" class="font-semibold text-lime hover:underline">the paper desk</a>, so they cannot be widened from a browser.</p>
+          <p class="text-[10.5px] leading-relaxed text-fog">The simulated paper-desk ledger is an internal research tool kept in the admin console: it starts from a fixed ₦1,250,000, settles only simulated fixtures, and never touches real money or your boards. Position size, minimum edge and the closing-line policy are set server-side, so they cannot be widened from a browser.</p>
           <div class="mt-3 flex items-start gap-2 rounded-lg border border-amber/20 bg-amber/[0.06] p-2.5 text-[9.5px] leading-relaxed text-amber">
             <AlertTriangle size={12} class="mt-0.5 shrink-0" />
             <span>If gambling stops being fun, stop. CaveBettor is research software for adults 18+. It does not accept deposits and cannot place bets. Seek local support if you need help.</span>

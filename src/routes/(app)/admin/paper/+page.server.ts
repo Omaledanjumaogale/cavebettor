@@ -1,7 +1,11 @@
+import { redirect } from '@sveltejs/kit';
 import { getBankroll, getMetrics, getPaperBets } from '#lib/engine/analytics';
 import type { PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async () => {
+// The paper desk settles SIMULATED engine fixtures. It is a testing tool,
+// so it lives in the admin console only — users never see simulated matches.
+export const load: PageServerLoad = async ({ locals }) => {
+  if (!locals.user || locals.user.role !== 'super_admin') redirect(303, '/auth/admin?next=/admin/paper');
   const bets: any[] = getPaperBets();
   const metrics: any = getMetrics();
   return {

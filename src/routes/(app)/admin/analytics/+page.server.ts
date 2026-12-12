@@ -1,8 +1,12 @@
-export const prerender = true;
+import { redirect } from '@sveltejs/kit';
 import { getAnalytics, getBankroll, getMetrics, getPaperBets } from '#lib/engine/analytics';
 import type { PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async () => {
+// Performance analytics are computed from the SIMULATED paper ledger, so
+// the page lives in the admin console only — users never see simulated
+// track records presented as results.
+export const load: PageServerLoad = async ({ locals }) => {
+  if (!locals.user || locals.user.role !== 'super_admin') redirect(303, '/auth/admin?next=/admin/analytics');
   const analytics: any = getAnalytics();
   const curve: any[] = getBankroll();
   const metrics: any = getMetrics();

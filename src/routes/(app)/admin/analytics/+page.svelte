@@ -41,7 +41,7 @@
     </div>
     <div class="flex items-center gap-2">
       <span class="chip chip-mint">CLV +{data.streaks.clv.toFixed(1)}%</span>
-      <a href="/paper" class="btn btn-ghost !py-2 text-[11px]">Paper desk <ArrowUpRight size={11} /></a>
+      <a href="/admin/paper" class="btn btn-ghost !py-2 text-[11px]">Paper desk <ArrowUpRight size={11} /></a>
     </div>
   </div>
 
@@ -198,7 +198,7 @@
   <div class="panel overflow-hidden">
     <div class="flex items-center justify-between px-4 pb-1 pt-4">
       <SectionHeader title="Recently settled" description="The last twelve graded selections" eyebrow="Ledger" />
-      <a href="/paper" class="text-[10.5px] font-semibold text-lime hover:underline">Full ledger →</a>
+      <a href="/admin/paper" class="text-[10.5px] font-semibold text-lime hover:underline">Full ledger →</a>
     </div>
     <div class="table-wrap">
       <table class="data-table">
