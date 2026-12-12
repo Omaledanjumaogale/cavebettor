@@ -55,9 +55,12 @@ export const load: PageServerLoad = async ({ url }) => {
   // fixture the bundle has not covered yet simply does not appear until the
   // next bundle build. The only in-request full prediction left is the
   // selected fixture's market ladders below.
-  const scan = upcoming.slice(0, 48);
+  // One bundle read serves both scans: arbitrage over the nearest 48
+  // kick-offs, movers over the nearest 144 (value edges are sparse — the
+  // nearest 48 often contain none, which left the movers table empty).
+  const scan = upcoming.slice(0, 144);
   const arbPre = await readBoardPredictions(scan.map((f) => f.id));
-  const arbs = scan
+  const arbs = scan.slice(0, 48)
     .map((f) => {
       const home = resolveTeam(f.homeId, f.leagueId);
       const away = resolveTeam(f.awayId, f.leagueId);
