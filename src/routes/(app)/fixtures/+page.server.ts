@@ -4,10 +4,17 @@ import { fixtureLeague, homeTeam, awayTeam } from '#lib/data/registry';
 import { getPredictionSummary, type PredictionSummary } from '#lib/engine/predictions';
 import { feedMeta, pageFixtureUniverse, sportCounts } from '#lib/server/feed';
 import { FINISHED_TTL_MS, lifecycleOf } from '#lib/server/lifecycle';
-import { boardBundleReady, boardDays, readBoardSlice } from '#lib/server/board';
+import { boardBundleReady, boardDays, boardValueIds, readBoardPredictions, readBoardSlice } from '#lib/server/board';
 import { compareSchedule, nextUp, sortBySchedule } from '#lib/schedule';
 import { dateKey, todayKey } from '#lib/format';
 import type { PageServerLoad } from './$types';
+
+// The default (unfiltered) board is prerendered at build time from the
+// seeded real feed, so a plain full-page load costs zero Worker CPU. Query
+// strings and client-side __data.json navigations still run this load live
+// (bundle-backed below) — that path is what used to breach the CPU allowance
+// and surface as Cloudflare 1102 / "503 tunnel" errors on cold isolates.
+export const prerender = true;
 
 const PAGE_SIZE = 24;
 
@@ -117,18 +124,30 @@ export const load: PageServerLoad = async ({ url }) => {
   });
 
   // The value filter applies before pagination, otherwise a page can be
-  // half empty while later pages still contain qualifying fixtures.
-  const eligible = status === 'value' ? filtered.filter((f) => getPredictionSummary(f).valueBets.length > 0) : filtered;
+  // half empty while later pages still contain qualifying fixtures. The
+  // bundle's frozen value index answers this without pricing every fixture
+  // in-request (pricing the whole filtered set was a guaranteed CPU breach);
+  // the compute scan remains only as the no-bundle fallback.
+  let eligible = filtered;
+  if (status === 'value') {
+    const valueIds = await boardValueIds();
+    eligible = valueIds ? filtered.filter((f) => valueIds.has(f.id)) : filtered.filter((f) => getPredictionSummary(f).valueBets.length > 0);
+  }
 
   // Rank by the schedule before slicing: the page must show the next matches,
   // not the most likely ones. Probability ranks the value board instead.
   const scheduled = status === 'finished' ? [...eligible].sort((a, b) => compareSchedule(b, a)) : sortBySchedule(eligible);
 
-  // Predictions are only computed for the slice that is actually rendered.
+  // Predictions for the rendered slice come from the CI bundle first;
+  // only fixtures the bundle has not reached yet are priced in-request.
   const pageCount = Math.max(1, Math.ceil(scheduled.length / PAGE_SIZE));
   const safePage = Math.min(page, pageCount);
   const window = scheduled.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
-  const rows = window.map((fixture) => ({ fixture, prediction: getPredictionSummary(fixture) }));
+  const bundledPredictions = await readBoardPredictions(window.map((f) => f.id));
+  const rows = window.map((fixture) => ({
+    fixture,
+    prediction: bundledPredictions.get(fixture.id) ?? getPredictionSummary(fixture)
+  }));
 
   // The single earliest kick-off that has not started yet, marked on the page.
   const upcomingNext = nextUp(rows, Date.now());

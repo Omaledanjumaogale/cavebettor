@@ -33,6 +33,13 @@ interface BoardManifest {
   pageSize: number;
   ids: string[];
   days: string[];
+  /** Fixtures with >=1 value bet at bundle-build time (value-board filter). */
+  valueIds?: string[];
+}
+
+/** Rows per chunk, from the manifest (older bundles were published at 100). */
+function chunkSizeOf(manifest: BoardManifest): number {
+  return manifest.pageSize && manifest.pageSize > 0 ? manifest.pageSize : 100;
 }
 
 const MEMO_MS = 5 * 60_000;
@@ -85,6 +92,17 @@ export function boardDays(): string[] {
 }
 
 /**
+ * Ids carrying at least one value bet in the current bundle, or null when
+ * the bundle (or its value index) is unavailable. Lets the value-board
+ * filter run without pricing every fixture inside the request.
+ */
+export async function boardValueIds(): Promise<Set<string> | null> {
+  const manifest = await boardBundleReady();
+  if (!manifest?.valueIds) return null;
+  return new Set(manifest.valueIds);
+}
+
+/**
  * Rows for one slice of the default board (kickoff order, no filters).
  * Returns null when the bundle cannot serve it and the caller must compute.
  */
@@ -95,12 +113,12 @@ export async function readBoardSlice(page: number, pageSize: number): Promise<{ 
   const end = start + pageSize;
   if (start >= manifest.ids.length) return { rows: [], total: manifest.ids.length };
 
-  const first = manifest.ids[start];
-  const firstChunk = Math.floor(manifest.ids.indexOf(first) / 100);
+  const size = chunkSizeOf(manifest);
+  const firstChunk = Math.floor(start / size);
   // Collect the (usually single) chunk(s) that cover the slice.
   const chunkIndexes = new Set<number>();
   for (let i = start; i < end && i < manifest.ids.length; i += 1) {
-    chunkIndexes.add(Math.floor(i / 100));
+    chunkIndexes.add(Math.floor(i / size));
   }
   const rows: BoardRow[] = [];
   for (const index of [...chunkIndexes].sort((a, b) => a - b)) {
@@ -120,7 +138,7 @@ export async function readBoardSlice(page: number, pageSize: number): Promise<{ 
     }
   }
   // Align with the requested slice.
-  const base = firstChunk * 100;
+  const base = firstChunk * size;
   const slice = rows.slice(start - base, end - base);
   return { rows: slice, total: manifest.ids.length };
 }
@@ -134,11 +152,12 @@ export async function readBoardPredictions(ids: string[]): Promise<Map<string, P
   if (!ids.length) return out;
   const manifest = await boardBundleReady();
   if (!manifest) return out;
+  const size = chunkSizeOf(manifest);
   const position = new Map(manifest.ids.map((id, i) => [id, i]));
   const chunkIndexes = new Set<number>();
   for (const id of ids) {
     const at = position.get(id);
-    if (at !== undefined) chunkIndexes.add(Math.floor(at / 100));
+    if (at !== undefined) chunkIndexes.add(Math.floor(at / size));
   }
   for (const index of [...chunkIndexes].sort((a, b) => a - b)) {
     const chunk = await readChunk(index);
@@ -161,9 +180,11 @@ export async function readBoardFixture(
 ): Promise<{ row: BoardRow; related: BoardRow[] } | null> {
   const manifest = await boardBundleReady();
   if (!manifest) return null;
+  const size = chunkSizeOf(manifest);
   const at = manifest.ids.indexOf(fixtureId);
   if (at < 0) return null;
-  const chunk = await readChunk(Math.floor(at / 100));
+  const chunkIndex = Math.floor(at / size);
+  const chunk = await readChunk(chunkIndex);
   if (!chunk) return null;
 
   const attach = (row: BoardRow): BoardRow => {
@@ -178,9 +199,21 @@ export async function readBoardFixture(
   if (!row) return null;
   const related = chunk.rows
     .filter((candidate) => candidate.fixture.leagueId === row.fixture.leagueId && candidate.fixture.id !== fixtureId)
-    .slice(0, 5)
     .map(attach);
-  return { row: attach(row), related };
+  // Chunks are small now (25 rows): top the related strip up from the next
+  // chunk so the detail page keeps its same-competition neighbours.
+  if (related.length < 5 && (chunkIndex + 1) * size < manifest.ids.length) {
+    const next = await readChunk(chunkIndex + 1);
+    if (next) {
+      for (const candidate of next.rows) {
+        if (related.length >= 5) break;
+        if (candidate.fixture.leagueId === row.fixture.leagueId && candidate.fixture.id !== fixtureId) {
+          related.push(attach(candidate));
+        }
+      }
+    }
+  }
+  return { row: attach(row), related: related.slice(0, 5) };
 }
 
 /** One precomputed prediction, or null when the bundle lacks the fixture. */

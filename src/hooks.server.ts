@@ -197,23 +197,34 @@ export const handle: Handle = async ({ event, resolve }) => {
 
   // ── Response cache for the data-heavy boards ──────────────────────────
   // Full-page HTML and __data.json for the app boards are identical for the
-  // same filters, and their server render costs hundreds of milliseconds of
-  // CPU — exactly the budget a Workers invocation does not have to spare.
-  // Every repeat navigation within the TTL is served from the edge cache:
-  // instant on screen and zero CPU in the isolate. The cache key includes a
-  // hash of the viewer so one subscriber's page can never be served to
-  // another; Set-Cookie, redirects and error responses are never cached, so
-  // a cold 500 cannot stick and session/device cookies stay per-browser.
+  // same filters — no board load reads the viewer (the shell is user-free by
+  // design) — and their server render costs hundreds of milliseconds of CPU,
+  // exactly the budget a Workers invocation does not have to spare. Every
+  // repeat navigation within the TTL is served from the edge cache: instant
+  // on screen and zero CPU in the isolate. Board responses therefore SHARE
+  // one cache key across all viewers (a per-viewer key meant every signed-in
+  // user paid a cold compute, and cold computes are what breach the CPU
+  // allowance into Cloudflare 1102 / 503s). The two exceptions stay
+  // per-viewer: /settings (personal referral data) and any non-board
+  // __data.json. Admin routes are never cached here at all, so a cached
+  // response can never bypass the super_admin guard in the page load.
+  // Set-Cookie, redirects and error responses are never cached, so a cold
+  // failure cannot stick and session/device cookies stay per-browser.
   const CACHEABLE_PATHS = new Set(STATIC_APP_PAGES);
   const cacheable =
     !building &&
     event.request.method === "GET" &&
     !event.url.pathname.startsWith("/auth/") &&
+    !event.url.pathname.startsWith("/admin") &&
     (CACHEABLE_PATHS.has(path) || dataAsset);
   if (cacheable) {
-    const userHash = event.locals.user
-      ? createHash("sha256").update(event.locals.user.email.toLowerCase()).digest("hex").slice(0, 12)
-      : "anon";
+    const boardPath = path.replace(/\/__data\.json$/, "");
+    const sharedBoard = CACHEABLE_PATHS.has(boardPath) && boardPath !== "/settings";
+    const userHash = sharedBoard
+      ? "shared"
+      : event.locals.user
+        ? createHash("sha256").update(event.locals.user.email.toLowerCase()).digest("hex").slice(0, 12)
+        : "anon";
     // Sanitised key: the Cache API wants a well-formed URL; non-URL-safe
     // characters (like a bare "|" separator) can make put() fail silently.
     // Only the path+query portion is rewritten — the origin keeps its scheme.
@@ -255,7 +266,7 @@ export const handle: Handle = async ({ event, resolve }) => {
             status: 200,
             headers: new Headers({
               "content-type": response.headers.get("content-type") ?? "text/html; charset=utf-8",
-              "cache-control": "public, max-age=45, stale-while-revalidate=30"
+              "cache-control": "public, max-age=300, stale-while-revalidate=300"
             })
           });
           waitUntil(edgeCache.put(cacheKey, stored));

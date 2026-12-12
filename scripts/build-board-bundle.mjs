@@ -29,7 +29,10 @@ const TOKEN = process.env.CLOUDFLARE_API_TOKEN || process.env.CF_TOKEN || '';
 const BUCKET = process.env.CAVEBETTOR_R2_BUCKET || 'cavebettor-data';
 const API = `https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/r2/buckets/${BUCKET}/objects`;
 const FEED_PATH = '.build-cache/cavebettor/feed/fixtures.json';
-const CHUNK_SIZE = 100;
+// 25 rows per chunk (~180 KB): a cold isolate parses ONE chunk to serve a
+// 24-row board slice. At 100 rows the parse alone (~700 KB) could breach the
+// Workers CPU allowance and intermittently 1102 (503) the board.
+const CHUNK_SIZE = 25;
 
 function log(message) {
   console.log(`[board-bundle] ${message}`);
@@ -182,6 +185,10 @@ const manifest = {
   generatedAt: new Date().toISOString(),
   pageSize: CHUNK_SIZE,
   ids: rows.map((row) => row.fixture.id),
+  // Fixtures carrying at least one value bet, frozen at build time. The
+  // value-board filter intersects against this set instead of pricing every
+  // filtered fixture inside a Worker invocation (the cold-isolate 1102).
+  valueIds: rows.filter((row) => (row.prediction?.valueBets?.length ?? 0) > 0).map((row) => row.fixture.id),
   days: [...new Set(rows.map((row) => dayKey(row.fixture.kickoff)))].sort()
 };
 
