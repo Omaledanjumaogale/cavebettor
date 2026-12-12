@@ -70,13 +70,13 @@ jobs:
       - name: Verify static pages exist
         run: npm run verify:static
 
-  # Cloudflare Workers Builds is the push-to-deploy path: it is connected to
-  # this repository and reads the root wrangler.toml. Keep this job as an
-  # explicit manual fallback for a re-deploy of the latest main commit.
+  # GitHub Actions is the push-to-deploy path (wrangler deploy below): the
+  # former Workers Builds connection stopped promoting new commits, so the
+  # verify job now waits for this job's deploy of the exact same commit.
   deploy:
     name: Deploy to Cloudflare (manual fallback)
     needs: validate
-    if: (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -130,7 +130,7 @@ jobs:
       # Waiting for the new revision here is a best-effort smoke test; the
       # authoritative gate is the verify-cloudflare job below.
       - name: Wait for the Cloudflare build, then verify production
-        if: steps.creds.outputs.ready == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: steps.creds.outputs.ready == 'true'
         run: npm run production:deploy
         env:
           PRODUCTION_URL: https://cavebettor.ewinproject.org
@@ -139,7 +139,7 @@ jobs:
 
   verify-cloudflare:
     name: Verify Cloudflare auto-deploy
-    needs: validate
+    needs: [validate, deploy]
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 15
