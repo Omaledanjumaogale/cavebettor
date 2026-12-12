@@ -58,12 +58,17 @@ jobs:
         run: npm run audit:markets
 
       - name: Build
-        run: npm run build
+        # build:static = build WITHOUT the production verify tail: this job
+        # runs pre-deploy, so verifying live expectations here would fail on
+        # any newly added route. Production verification happens in the
+        # deploy + verify-cloudflare jobs with EXPECTED_COMMIT set.
+        run: npm run build:static
         env:
           GIT_COMMIT: ${{ github.sha }}
           GIT_BRANCH: ${{ github.ref_name }}
           # R2 Object Read: seeds .build-cache so prerendered pages carry the
-          # real provider feed instead of the engine fallback universe.
+          # real provider feed instead of an empty board (there is no
+          # simulated fallback universe any more).
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
@@ -111,7 +116,7 @@ jobs:
 
       - name: Build
         if: steps.creds.outputs.ready == 'true'
-        run: npm run build
+        run: npm run build:static
         env:
           GIT_COMMIT: ${{ github.sha }}
           GIT_BRANCH: ${{ github.ref_name }}
