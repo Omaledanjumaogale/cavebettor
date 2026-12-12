@@ -11,15 +11,19 @@ export const load: PageServerLoad = async ({ locals }) => {
   if (!locals.user || locals.user.role !== 'super_admin') redirect(303, '/auth/admin?next=/admin/simulated');
 
   const all = getFixtures();
-  const rows = all.map((fixture) => ({ fixture, prediction: cardOf(getPrediction(fixture)) }));
+  // Price a bounded slice only: a full-slate getPrediction loop is exactly
+  // the pattern that breaches the Workers CPU allowance (1102) on cold
+  // isolates. Counts stay over the whole slate; rows show the first 80.
+  const rows = all.slice(0, 80).map((fixture) => ({ fixture, prediction: cardOf(getPrediction(fixture)) }));
   const byStatus = (status: string) => rows.filter((r) => r.fixture.status === status);
+  const countStatus = (status: string) => all.filter((f) => f.status === status).length;
 
   return {
     counts: {
       total: all.length,
-      live: byStatus('live').length + byStatus('halftime').length,
-      scheduled: byStatus('scheduled').length,
-      finished: byStatus('finished').length
+      live: countStatus('live') + countStatus('halftime'),
+      scheduled: countStatus('scheduled'),
+      finished: countStatus('finished')
     },
     live: [...byStatus('live'), ...byStatus('halftime')],
     upcoming: byStatus('scheduled'),

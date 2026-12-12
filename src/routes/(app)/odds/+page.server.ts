@@ -1,10 +1,9 @@
 import { building } from '$app/env';
 import { BOOKMAKERS, LEAGUE_MAP, TEAM_MAP } from '#lib/data/catalog';
 import { awayTeam, fixtureLeague, homeTeam, resolveTeam } from '#lib/data/registry';
-import { getPrediction, summarisePrediction } from '#lib/engine/predictions';
+import { getPrediction } from '#lib/engine/predictions';
 import { readBoardPredictions } from '#lib/server/board';
 import { arbitrage, bookPrices } from '#lib/engine/books';
-import { getOddsMovers } from '#lib/engine/analytics';
 import { pageFixtureUniverse } from '#lib/server/feed';
 import { applyMarketPrices, readMarketPrices } from '#lib/server/providers/marketFeed';
 import type { PageServerLoad } from './$types';
@@ -47,16 +46,23 @@ export const load: PageServerLoad = async ({ url }) => {
     })
   }));
 
-  // Arbitrage scan is bounded: pricing every upcoming fixture costs ~4.5s of
-  // CPU in one invocation, which 503'd the desk on cold isolates. The nearest
-  // kick-offs are the actionable ones.
-  const arbPre = await readBoardPredictions(upcoming.slice(0, 24).map((f) => f.id));
-  const arbs = upcoming
-    .slice(0, 24)
+  // Arbitrage scan AND movers are bundle-only: the previous desk priced the
+  // selected fixture plus up to 24 arb candidates plus 24 movers with the
+  // full engine in one invocation (~49 full predictions), which breaches
+  // the Workers CPU allowance on every cold isolate (deterministic 1102 on
+  // __data.json client navigations). The CI bundle already carries a frozen
+  // summary per fixture, so both scans read those and never compute: a
+  // fixture the bundle has not covered yet simply does not appear until the
+  // next bundle build. The only in-request full prediction left is the
+  // selected fixture's market ladders below.
+  const scan = upcoming.slice(0, 48);
+  const arbPre = await readBoardPredictions(scan.map((f) => f.id));
+  const arbs = scan
     .map((f) => {
       const home = resolveTeam(f.homeId, f.leagueId);
       const away = resolveTeam(f.awayId, f.leagueId);
-      const p = arbPre.get(f.id) ?? summarisePrediction(getPrediction(f));
+      const p = arbPre.get(f.id);
+      if (!p) return null;
       const probabilities =
         p.probabilities.draw > 0.005
           ? [p.probabilities.home, p.probabilities.draw, p.probabilities.away]
@@ -106,17 +112,28 @@ export const load: PageServerLoad = async ({ url }) => {
       sports: marketBundle?.sports ?? []
     },
     arbs,
-    movers: getOddsMovers().map((m) => ({
-      fixtureId: m.fixture.id,
-      sport: m.fixture.sport,
-      league: fixtureLeague(m.fixture).name,
-      home: resolveTeam(m.fixture.homeId, m.fixture.leagueId).name,
-      away: resolveTeam(m.fixture.awayId, m.fixture.leagueId).name,
-      selection: m.selection,
-      odds: m.odds,
-      drift: m.drift,
-      edge: m.edge,
-      kickoff: m.fixture.kickoff
-    }))
+    // Movers from the same frozen summaries: each covered fixture's
+    // strongest value bet is its biggest model-vs-market gap — the price
+    // the model believes has moved in the punter's favour.
+    movers: scan
+      .flatMap((f) => {
+        const p = arbPre.get(f.id);
+        const bet = p?.valueBets.reduce((best, b) => (b.edge > (best?.edge ?? -Infinity) ? b : best), undefined as undefined | (typeof p.valueBets)[number]);
+        if (!bet || bet.edge <= 0) return [];
+        return [{
+          fixtureId: f.id,
+          sport: f.sport,
+          league: fixtureLeague(f).name,
+          home: resolveTeam(f.homeId, f.leagueId).name,
+          away: resolveTeam(f.awayId, f.leagueId).name,
+          selection: bet.selection,
+          odds: bet.odds,
+          drift: bet.edge,
+          edge: bet.edge,
+          kickoff: f.kickoff
+        }];
+      })
+      .sort((a, b) => b.edge - a.edge)
+      .slice(0, 8)
   };
 };

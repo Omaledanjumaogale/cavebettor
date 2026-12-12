@@ -57,8 +57,14 @@ export const load: PageServerLoad = async () => {
   const rows = (items: any[]) => items.map((row: any) => ({ fixture: row.fixture ?? row }));
 
   // Frozen pre-match calls: the CI bundle answers with one chunk read instead
-  // of pricing every in-play fixture inside the invocation.
-  const precomputed = await readBoardPredictions((liveRows as any[]).map((row) => (row.fixture ?? row).id));
+  // of pricing every packed fixture inside the invocation. Cover ALL three
+  // buckets (live + recent + upcoming) — requesting only the live ids left
+  // ~22 recent/upcoming summaries to compute in-request, enough on a cold
+  // isolate to breach the CPU allowance (intermittent 1102/503 on client
+  // navigation to this desk).
+  const precomputed = await readBoardPredictions(
+    [...liveRows, ...recentRows, ...upcomingRows].map((row: any) => (row.fixture ?? row).id)
+  );
 
   const pack = (row: { fixture: any }) => {
     const f = row.fixture;
