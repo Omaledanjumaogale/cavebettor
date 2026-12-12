@@ -2,7 +2,7 @@ import { building } from '$app/env';
 import { BOOKMAKERS, LEAGUE_MAP, TEAM_MAP } from '#lib/data/catalog';
 import { awayTeam, fixtureLeague, homeTeam, resolveTeam } from '#lib/data/registry';
 import { getPrediction } from '#lib/engine/predictions';
-import { readBoardPredictions } from '#lib/server/board';
+import { boardValueIds, readBoardPredictions } from '#lib/server/board';
 import { arbitrage, bookPrices } from '#lib/engine/books';
 import { pageFixtureUniverse } from '#lib/server/feed';
 import { applyMarketPrices, readMarketPrices } from '#lib/server/providers/marketFeed';
@@ -56,11 +56,14 @@ export const load: PageServerLoad = async ({ url }) => {
   // next bundle build. The only in-request full prediction left is the
   // selected fixture's market ladders below.
   // One bundle read serves both scans: arbitrage over the nearest 48
-  // kick-offs, movers over the nearest 144 (value edges are sparse — the
-  // nearest 48 often contain none, which left the movers table empty).
-  const scan = upcoming.slice(0, 144);
-  const arbPre = await readBoardPredictions(scan.map((f) => f.id));
-  const arbs = scan.slice(0, 48)
+  // kick-offs; movers over the manifest's value fixtures (value edges are
+  // sparse across the slate — scanning only the nearest kick-offs left the
+  // movers table empty even at 144).
+  const scan = upcoming.slice(0, 48);
+  const valueIds = await boardValueIds().catch(() => null);
+  const moverFixtures = valueIds ? upcoming.filter((f) => valueIds.has(f.id)) : [];
+  const arbPre = await readBoardPredictions([...scan, ...moverFixtures].map((f) => f.id));
+  const arbs = scan
     .map((f) => {
       const home = resolveTeam(f.homeId, f.leagueId);
       const away = resolveTeam(f.awayId, f.leagueId);
@@ -118,7 +121,7 @@ export const load: PageServerLoad = async ({ url }) => {
     // Movers from the same frozen summaries: each covered fixture's
     // strongest value bet is its biggest model-vs-market gap — the price
     // the model believes has moved in the punter's favour.
-    movers: scan
+    movers: moverFixtures
       .flatMap((f) => {
         const p = arbPre.get(f.id);
         const bet = p?.valueBets.reduce((best, b) => (b.edge > (best?.edge ?? -Infinity) ? b : best), undefined as undefined | (typeof p.valueBets)[number]);
