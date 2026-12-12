@@ -9,17 +9,17 @@ import { compareSchedule, nextUp, sortBySchedule } from '#lib/schedule';
 import { dateKey, todayKey } from '#lib/format';
 import type { PageServerLoad } from './$types';
 
-// The default (unfiltered) board is prerendered at build time from the
-// seeded real feed, so a plain full-page load costs zero Worker CPU. Query
-// strings and client-side __data.json navigations still run this load live
-// (bundle-backed below) — that path is what used to breach the CPU allowance
-// and surface as Cloudflare 1102 / "503 tunnel" errors on cold isolates.
-export const prerender = true;
-
+// NOTE: this page is deliberately NOT prerendered. A prerendered board
+// ignores the query string at runtime (it served the unfiltered default
+// slates for ?sport= links), and filtered boards are a first-class entry
+// point (sport desks, shared links). The live load below is bundle-backed
+// and edge-cached instead — pricing in-request is what used to breach the
+// Workers CPU allowance into Cloudflare 1102 / "503 tunnel" errors.
 const PAGE_SIZE = 24;
 
 export const load: PageServerLoad = async ({ url }) => {
-  // Prerendering has no query string; the static shell is the unfiltered board.
+  // (The `building` branch only matters if load ever runs during a build;
+  // there is never a query string then.)
   const params = building ? new URLSearchParams() : url.searchParams;
   const sport = params.get('sport') ?? 'all';
   const league = params.get('league') ?? 'all';

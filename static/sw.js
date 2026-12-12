@@ -13,6 +13,9 @@
  *      URL only ever points at one byte-identical file.
  */
 
+// Stamped per build by scripts/stamp-sw.mjs (cb-<commit>): if these bytes
+// never change, browsers never install an update and this worker (plus its
+// precached shell) outlives the deploy it was built for.
 const VERSION = 'cb-v3';
 const SHELL_CACHE = `${VERSION}-shell`;
 const PAGE_CACHE = `${VERSION}-pages`;

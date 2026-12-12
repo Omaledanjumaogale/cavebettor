@@ -6,8 +6,8 @@
   "description": "CaveBettor \u00e2\u20ac\u201d harmonised sports prediction, odds intelligence and bankroll analytics workspace.",
   "scripts": {
     "dev": "vite dev",
-    "build": "node scripts/write-build-info.mjs && node scripts/fetch-r2-snapshot.mjs && npx tsx scripts/build-board-bundle.mjs && vite build && npm run verify:static && npm run production:deploy",
-    "build:static": "node scripts/write-build-info.mjs && node scripts/fetch-r2-snapshot.mjs && npx tsx scripts/build-board-bundle.mjs && vite build && npm run verify:static",
+    "build": "node scripts/write-build-info.mjs && node scripts/fetch-r2-snapshot.mjs && npx tsx scripts/build-board-bundle.mjs && vite build && node scripts/stamp-sw.mjs && npm run verify:static && npm run production:deploy",
+    "build:static": "node scripts/write-build-info.mjs && node scripts/fetch-r2-snapshot.mjs && npx tsx scripts/build-board-bundle.mjs && vite build && node scripts/stamp-sw.mjs && npm run verify:static",
     "preview": "vite preview",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "test": "vitest run",

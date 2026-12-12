@@ -20,7 +20,8 @@ const STATIC_PAGES = [
   { path: '/', file: 'index.html' },
   { path: '/pricing', file: 'pricing.html' },
   { path: '/offline', file: 'offline.html' },
-  { path: '/fixtures', file: 'fixtures.html' },
+  // /fixtures is intentionally dynamic: a prerendered board ignores query
+  // strings at runtime and would serve the unfiltered slate for ?sport= links.
   { path: '/sports', file: 'sports.html' },
   { path: '/sports/football', file: 'sports/football.html' },
   { path: '/models', file: 'models.html' },
